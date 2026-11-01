@@ -1,0 +1,486 @@
+{
+  "format": 2,
+  "simVersion": 6,
+  "setup": {
+    "map": {
+      "id": "map:fixture-terrain",
+      "terrain": {
+        "width": 8,
+        "height": 8,
+        "level": [
+          0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1,
+          1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0
+        ],
+        "ramp": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0
+        ],
+        "surface": [
+          0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5,
+          6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3,
+          4, 5, 6, 7
+        ],
+        "water": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 2, 2, 0, 0, 0, 0,
+          0, 1, 2, 2
+        ],
+        "biome": [
+          0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1,
+          1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2,
+          3, 3, 3, 3
+        ]
+      },
+      "spawns": [
+        {
+          "id": "west",
+          "position": [1536, 3584],
+          "facing": 32768
+        }
+      ],
+      "objects": [
+        {
+          "definition": "unit:eastern-collective/collective-soldier",
+          "position": [1024, 1024],
+          "rotation": 90,
+          "owner": "west"
+        }
+      ]
+    },
+    "seed": 305419896,
+    "debug": true,
+    "forces": [
+      {
+        "index": 0,
+        "faction": "faction:eastern-collective"
+      },
+      {
+        "index": 1,
+        "faction": "faction:eastern-collective"
+      }
+    ],
+    "seats": [1, 2],
+    "grants": [
+      {
+        "seat": 1,
+        "force": 0,
+        "scopes": ["unit.orders"],
+        "grantedAtTick": 0
+      },
+      {
+        "seat": 2,
+        "force": 1,
+        "scopes": ["unit.orders"],
+        "grantedAtTick": 0
+      }
+    ],
+    "definitions": [
+      {
+        "id": "unit:eastern-collective/collective-soldier",
+        "health": 100,
+        "speed": 77,
+        "turnRate": 65536,
+        "domain": "foot",
+        "radiusSubcells": 256
+      },
+      {
+        "id": "unit:eastern-collective/dragon-tank",
+        "health": 900,
+        "speed": 92,
+        "turnRate": 65536,
+        "domain": "tracked",
+        "radiusSubcells": 870
+      },
+      {
+        "id": "unit:eastern-collective/drone-hunter",
+        "health": 100,
+        "speed": 72,
+        "turnRate": 65536,
+        "domain": "foot",
+        "radiusSubcells": 256
+      },
+      {
+        "id": "unit:eastern-collective/field-technician",
+        "health": 100,
+        "speed": 77,
+        "turnRate": 65536,
+        "domain": "foot",
+        "radiusSubcells": 256
+      },
+      {
+        "id": "unit:eastern-collective/metamorphic-apc",
+        "health": 600,
+        "speed": 133,
+        "turnRate": 65536,
+        "domain": "wheeled",
+        "radiusSubcells": 768
+      },
+      {
+        "id": "unit:eastern-collective/rocket-trooper",
+        "health": 100,
+        "speed": 67,
+        "turnRate": 65536,
+        "domain": "foot",
+        "radiusSubcells": 256
+      },
+      {
+        "id": "unit:eastern-collective/supply-truck",
+        "health": 900,
+        "speed": 82,
+        "turnRate": 65536,
+        "domain": "wheeled",
+        "radiusSubcells": 819
+      }
+    ]
+  },
+  "commands": [
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 0,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/collective-soldier",
+        "force": 0,
+        "x": 1536,
+        "y": 3584,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 1,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/dragon-tank",
+        "force": 0,
+        "x": 1536,
+        "y": 3600,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 2,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/drone-hunter",
+        "force": 0,
+        "x": 1536,
+        "y": 3616,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 3,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/field-technician",
+        "force": 0,
+        "x": 1536,
+        "y": 3632,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 4,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/metamorphic-apc",
+        "force": 0,
+        "x": 1536,
+        "y": 3648,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 5,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/rocket-trooper",
+        "force": 0,
+        "x": 1536,
+        "y": 3664,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 6,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/supply-truck",
+        "force": 0,
+        "x": 1536,
+        "y": 3680,
+        "facing": 32768
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 7,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/collective-soldier",
+        "force": 1,
+        "x": 6656,
+        "y": 1536,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 8,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/dragon-tank",
+        "force": 1,
+        "x": 6656,
+        "y": 1552,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 9,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/drone-hunter",
+        "force": 1,
+        "x": 6656,
+        "y": 1568,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 10,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/field-technician",
+        "force": 1,
+        "x": 6656,
+        "y": 1584,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 11,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/metamorphic-apc",
+        "force": 1,
+        "x": 6656,
+        "y": 1600,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 12,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/rocket-trooper",
+        "force": 1,
+        "x": 6656,
+        "y": 1616,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 0,
+      "seat": 0,
+      "sequence": 13,
+      "type": "debug.spawn",
+      "payload": {
+        "definition": "unit:eastern-collective/supply-truck",
+        "force": 1,
+        "x": 6656,
+        "y": 1632,
+        "facing": 0
+      }
+    },
+    {
+      "tick": 1,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.move",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7],
+        "x": 5937,
+        "y": 4687
+      }
+    },
+    {
+      "tick": 1,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.move",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14],
+        "x": 312,
+        "y": 1562
+      }
+    },
+    {
+      "tick": 1250,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [3, 1, 2]
+      }
+    },
+    {
+      "tick": 1250,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [14, 12, 13]
+      }
+    },
+    {
+      "tick": 1260,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.move",
+      "payload": {
+        "entities": [3, 1, 2],
+        "x": 5937,
+        "y": 4687
+      }
+    },
+    {
+      "tick": 1260,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.move",
+      "payload": {
+        "entities": [14, 12, 13],
+        "x": 312,
+        "y": 1562
+      }
+    },
+    {
+      "tick": 2500,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.move",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7],
+        "x": 1562,
+        "y": 5937
+      }
+    },
+    {
+      "tick": 2500,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.move",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14],
+        "x": 4687,
+        "y": 312
+      }
+    },
+    {
+      "tick": 4999,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7]
+      }
+    },
+    {
+      "tick": 4999,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14]
+      }
+    },
+    {
+      "tick": 5000,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.move",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7],
+        "x": 312,
+        "y": 1562
+      }
+    },
+    {
+      "tick": 5000,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.move",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14],
+        "x": 5937,
+        "y": 4687
+      }
+    },
+    {
+      "tick": 7500,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.move",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7],
+        "x": 4687,
+        "y": 312
+      }
+    },
+    {
+      "tick": 7500,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.move",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14],
+        "x": 1562,
+        "y": 5937
+      }
+    },
+    {
+      "tick": 9999,
+      "seat": 1,
+      "sequence": 0,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [1, 2, 3, 4, 5, 6, 7]
+      }
+    },
+    {
+      "tick": 9999,
+      "seat": 2,
+      "sequence": 1,
+      "type": "unit.stop",
+      "payload": {
+        "entities": [8, 9, 10, 11, 12, 13, 14]
+      }
+    }
+  ]
+}

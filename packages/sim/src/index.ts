@@ -1,0 +1,10 @@
+// Deterministic fixed-tick simulation: commands in, game state out. Features live in src/features/<name>/.
+export * from "./commands";
+export * from "./ecs";
+export * from "./features/construction";
+export * from "./features/entities";
+export * from "./features/movement";
+export * from "./kernel";
+export * from "./match";
+export * from "./projection";
+export * from "./snapshots";

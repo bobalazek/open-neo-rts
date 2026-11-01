@@ -1,0 +1,124 @@
+.model-check-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+.model-check-page canvas {
+  grid-row: 2;
+  min-height: 0;
+}
+.model-check {
+  grid-row: 1;
+  margin: 16px 20px 0;
+  padding: 18px 22px;
+  color: #f1f4f6;
+  background: #202b35;
+  border: 1px solid #62707d;
+  font:
+    15px / 1.5 Arial,
+    sans-serif;
+}
+.model-check h1 {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+.model-check-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 14px 24px;
+}
+.model-check label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.model-check input,
+.model-check select,
+.model-check button {
+  min-height: 38px;
+  max-width: 100%;
+  color: #f1f4f6;
+  background: #111b25;
+  border: 1px solid #81909d;
+  border-radius: 3px;
+  font: inherit;
+  padding: 4px 8px;
+}
+.debug-session {
+  max-height: 55dvh;
+  overflow: auto;
+}
+.model-check input[type="color"] {
+  width: 90px;
+  padding: 3px;
+}
+.model-check select {
+  min-width: 145px;
+}
+.model-check :disabled {
+  opacity: 0.6;
+}
+.model-check a {
+  color: #81d4ed;
+  padding-block: 8px;
+  text-underline-offset: 3px;
+}
+.model-check :focus-visible {
+  outline: 3px solid #f5cf60;
+  outline-offset: 3px;
+}
+.model-check p {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+.debug-session pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.debug-session fieldset {
+  min-width: 0;
+}
+.debug-session input[name="initial-link"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.debug-overlays .model-check-controls label {
+  display: flex;
+  align-items: center;
+  width: auto;
+}
+.debug-overlays input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+}
+.selection-box {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px solid #70ffa4;
+  background: #70ffa421;
+}
+.model-check-help {
+  color: #c0ced9;
+  font-size: 13px;
+}
+.model-check .model-check-error {
+  color: #ffc4b8;
+}
+.model-check ::selection {
+  color: #111b25;
+  background: #81d4ed;
+}
+@media (max-width: 600px) {
+  .model-check {
+    margin: 8px 8px 0;
+    padding: 12px;
+  }
+  .model-check-controls {
+    gap: 10px 16px;
+  }
+  .model-check label:first-child {
+    width: 100%;
+  }
+}
