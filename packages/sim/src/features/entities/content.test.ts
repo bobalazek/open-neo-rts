@@ -17,7 +17,7 @@ import rocket from "../../../../../content/core/factions/eastern-collective/unit
 import truck from "../../../../../content/core/factions/eastern-collective/units/supply-truck/unit.json";
 import extractor from "../../../../../content/core/neutral/structures/resource-extractor/structure.json";
 import { compileGameplayCatalog } from "./content";
-import { toDefinition } from "./definitions";
+import { definitionSchema, toDefinition } from "./definitions";
 
 type Data = Record<string, unknown>;
 const roster = [
@@ -86,12 +86,63 @@ function pack(
 const unitId = (name: string) => `core.unit:eastern-collective/${name}`;
 const structureId = (name: string) => `core.structure:eastern-collective/${name}`;
 
+test("authored paid builder repair compiles into bounded integer match metadata without activating roster defaults", () => {
+  const repair = {
+    targets: { structures: true, roles: ["power"], tags: ["power"] },
+    rate: 10,
+    costPercent: 25,
+    range: 0,
+  };
+  const compiled = compileGameplayCatalog(
+    resolvePacks(
+      [
+        pack(
+          "core",
+          roster.map((definition) =>
+            definition === builder ? { ...builder, repair } : definition,
+          ),
+        ),
+      ],
+      "0.1.0",
+    ),
+  );
+  const unit = compiled.definitions.find(
+    (definition) => definition.id === unitId("field-technician"),
+  );
+  if (!unit) throw new Error("Missing authored builder");
+  expect(unit.repair).toEqual({
+    targets: { families: [], roles: ["power"], tags: ["power"], structures: true },
+    rateMilliHealthPerSecond: 10_000,
+    costPerMille: 250,
+    rangeSubcells: 0,
+  });
+  const base = toDefinition(builder);
+  expect(base.repair).toBeUndefined();
+  for (const metadata of [
+    unit.repair,
+    { ...unit.repair, rateMilliHealthPerSecond: -1 },
+    { ...unit.repair, rateMilliHealthPerSecond: 1_000_001 },
+    { ...unit.repair, costPerMille: 1001 },
+    { ...unit.repair, rangeSubcells: 0.5 },
+    { ...unit.repair, extra: true },
+  ]) {
+    const issues: import("@open-neo-rts/content").Issue[] = [];
+    definitionSchema.check({ ...base, repair: metadata }, "$", issues);
+    expect(issues.length === 0).toBe(metadata === unit.repair);
+  }
+});
+
 test("compiles the authored tier-1 roster once without changing frozen human-unit data", () => {
   const resolved = resolvePacks([pack()], "0.1.0");
   const before = JSON.stringify([...resolved.definitions]);
   const compiled = compileGameplayCatalog(resolved);
   const definitions = new Map(compiled.definitions.map((d) => [d.id, d]));
   const dragon = definitions.get(unitId("dragon-tank"));
+  expect(definitions.get(unitId("supply-truck"))).toMatchObject({
+    harvestCapacity: 500,
+    harvestAmountPerSecond: 5,
+    construction: { cost: { credits: 1300 }, buildTicks: 300 },
+  });
   expect(compiled.gameplayHash).toBe(resolved.gameplayHash);
   expect(compiled.definitions).toHaveLength(15);
   expect(compiled.definitions.map((d) => d.id)).toEqual([...definitions.keys()].sort());
@@ -134,6 +185,7 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
     construction: null,
     power: 20,
     produces: [unitId("field-technician")],
+    exits: [{ side: "south", cell: [1, 2] }],
     abilities: [
       {
         cooldownTicks: 2400,
@@ -142,7 +194,13 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
       },
     ],
   });
-  expect(definitions.get("core.structure:neutral/resource-extractor")?.construction).toBeNull();
+  expect(definitions.get("core.structure:neutral/resource-extractor")).toMatchObject({
+    construction: { cost: { credits: 800 }, buildTicks: 400 },
+    extraction: {
+      materials: { resource: "materials", amountPerSecond: 1 },
+      oil: { resource: "credits", amountPerSecond: 2 },
+    },
+  });
   expect(definitions.get(unitId("field-technician"))?.builds).toEqual(
     [
       "anti-air-complex",
@@ -151,15 +209,35 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
       "industrial-reactor",
       "supply-depot",
       "war-factory",
-    ].map(structureId),
+    ]
+      .map(structureId)
+      .concat("core.structure:neutral/resource-extractor"),
   );
-  expect(definitions.get(structureId("barracks-complex"))?.produces).toEqual(
-    ["collective-soldier", "drone-hunter", "rocket-trooper"].map(unitId),
-  );
+  expect(definitions.get(structureId("barracks-complex"))).toMatchObject({
+    produces: ["collective-soldier", "drone-hunter", "rocket-trooper"].map(unitId),
+    productionSlots: 2,
+    exits: [
+      { side: "south", cell: [0, 1] },
+      { side: "south", cell: [2, 1] },
+    ],
+  });
+  expect(definitions.get(structureId("war-factory"))).toMatchObject({
+    produces: ["dragon-tank", "metamorphic-apc", "supply-truck"].map(unitId),
+    exits: [{ side: "south", cell: [1, 2] }],
+  });
   expect(definitions.get(structureId("supply-depot"))).toMatchObject({
     dock: true,
     spawnsWith: [unitId("supply-truck")],
+    exits: [{ side: "south", cell: [1, 2] }],
   });
+  for (const name of ["command-center", "supply-depot", "war-factory"])
+    expect(definitions.get(structureId(name))?.productionSlots ?? 1).toBe(1);
+  for (const definition of compiled.definitions)
+    for (const id of [...definition.produces, ...definition.spawnsWith]) {
+      expect(definitions.get(id)).toMatchObject({ kind: "unit" });
+      expect(definitions.get(id)?.pop).toBeGreaterThanOrEqual(0);
+      expect(definitions.get(id)?.radiusSubcells).toBeGreaterThan(0);
+    }
   expect(definitions.get(structureId("industrial-reactor"))?.adjacency).toEqual([
     { tags: ["power"], radiusSubcells: 1024, stat: "power", perMille: 1100, maxSources: 3 },
   ]);
@@ -366,4 +444,32 @@ test("unimplemented era selection and ambiguous effect quantities fail explicitl
       resolvePacks([pack("core", [{ ...factory, abilities: [ability] }])], "0.1.0"),
     ),
   ).toThrow("Unsupported gameplay effect amount");
+});
+
+test("production capacity and exit cells remain authored data through compilation", () => {
+  const edited = roster.map((definition) =>
+    definition.id === barracks.id
+      ? {
+          ...definition,
+          productionSlots: 2,
+          exits: [
+            { side: "south", cell: [0, 1] },
+            { side: "south", cell: [2, 1] },
+          ],
+        }
+      : definition,
+  );
+  const compiled = compileGameplayCatalog(resolvePacks([pack("core", edited)], "0.1.0"));
+  const definition = compiled.definitions.find(
+    (definition) => definition.id === `core.${barracks.id}`,
+  );
+  expect(definition?.productionSlots).toBe(2);
+  expect(definition?.exits).toEqual([
+    { side: "south", cell: [0, 1] },
+    { side: "south", cell: [2, 1] },
+  ]);
+  expect(definition?.produces).toContain(`core.${soldier.id}`);
+  expect(() => toDefinition({ ...barracks, exits: [{ side: "south", cell: [0, 0] }] })).toThrow(
+    "exit cell must be on its declared footprint side",
+  );
 });

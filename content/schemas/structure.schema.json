@@ -125,6 +125,36 @@
       "minItems": 1,
       "maxItems": 2
     },
+    "extraction": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "$schema": {
+            "type": "string"
+          },
+          "resource": {
+            "enum": [
+              "credits",
+              "materials"
+            ]
+          },
+          "amountPerSecond": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "resource",
+          "amountPerSecond"
+        ],
+        "additionalProperties": false
+      },
+      "propertyNames": {
+        "pattern": "^(materials|oil)$"
+      }
+    },
     "power": {
       "type": "integer",
       "minimum": -500,
@@ -709,6 +739,48 @@
         "pattern": "^([a-z0-9-]+\\.)?unit:[a-z0-9-]+(\\/[a-z0-9-]+)?$",
         "description": "unit ID"
       }
+    },
+    "productionSlots": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "simultaneously active unit items; total player queue limit is five"
+    },
+    "exits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "$schema": {
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "north",
+              "east",
+              "south",
+              "west"
+            ]
+          },
+          "cell": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "side",
+          "cell"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 8
     },
     "dock": {
       "type": "boolean"

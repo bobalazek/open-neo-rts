@@ -6,6 +6,8 @@ Snapshot on 2026-11-02. Use [tasks](./tasks.md) and the [phase-2 plan](./phases/
 
 The owner [explicitly deferred performance work](./decisions/2026-11-02-gameplay-before-performance.md). Do not resume FPS profiling or desktop benchmarks as an entry gate. Phase 1b remains unfinished; this is permission to proceed with gameplay, not a phase-completion claim.
 
+The owner [now delegates provisional gameplay choices](./decisions/2026-11-02-provisional-implementation-autonomy.md): stop asking repeated approval questions, choose sensible defaults, record them and implement. Ore rates and the first-playable terrain/opaque-prop vision scope are also explicitly accepted. Earlier pending design entries are tuning/review work, not automatic blockers.
+
 The owner approved the [existing Eastern Collective tier-1 roster and numbers provisionally](./decisions/2026-11-02-first-playable-scope.md) for the Training Grounds mirror. The [normal construction contract](./decisions/2026-11-02-normal-construction.md) is also accepted: six/three-cell provider radius, 40-tick friendly clearance, full payment at valid site creation and full unfinished cancellation refund. Do not ask for those decisions again.
 
 ## Delivered and in progress
@@ -17,7 +19,13 @@ The owner approved the [existing Eastern Collective tier-1 roster and numbers pr
 - [PR #173](https://github.com/bobalazek/open-neo-rts/pull/173) merged SIM11 ECS stock banks, atomic permission-checked spending, authoritative gain/refund helpers and private bank projections. Local full gates, the focused worker journey and all six CI jobs passed. An ancestry-only rebase retained the exact tested Git tree.
 - [PR #174](https://github.com/bobalazek/open-neo-rts/pull/174) merged SIM12 power state, toggles, brownout operational helpers and private projections. Independent review, local full gates, the worker toggle journey and all six CI jobs pass; the old terrain-picker timeout passed unchanged on one retry. Actual production/research/defense/radar consumers remain later work.
 - [PR #175](https://github.com/bobalazek/open-neo-rts/pull/175) merged paid construction sites and clearance, including 1B-42/1B-43, at `fc264a7`. Independent review, repository/content/worker checks and all six CI jobs pass. The ancestry-only rebase after #174 retained identical complete Git tree.
-- Task 2-10 implements SIM14 builder approach, quarter-work, assistance, stop/resume and completion. Completed structures retain their paid receipt, activate power and reject unfinished cancellation. Independent review accepted; final repository/worker batch and publication follow.
+- [PR #176](https://github.com/bobalazek/open-neo-rts/pull/176) merged SIM14 builder work/completion with all six CI jobs green. Completed structures retain their receipt, activate power and reject unfinished cancellation.
+- [PR #177](https://github.com/bobalazek/open-neo-rts/pull/177) merged SIM15 persistent node extraction; [PR #178](https://github.com/bobalazek/open-neo-rts/pull/178) merged the approved SIM16 actual recipe/rates at `425b9d2`. Repository/content/worker/three-engine CI passed. The old terrain-picker timeout passed unchanged on one failed-job retry.
+- [PR #179](https://github.com/bobalazek/open-neo-rts/pull/179) merged SIM17 production queues, payments/refunds, slots, gifts, exits and rallies at `c2cee3b`. Independent review, repository/content gates, all three worker journeys and all six CI jobs pass.
+- Task 2-11b activates actual tier-1 exits and two Barracks slots under SIM18, preserving existing stats/costs/time/art. Independent review and full repository/content checks pass; publication/CI follows.
+- Task 2-06 implements SIM19 ore-cell stock and neighbour-seeded regrowth. Independent review caught and closed startup accepting reachable zero-cap cells; focused conversion/mining/restore/startup checks pass. Final repository batch/publication follows. Hauling is implemented separately against this API and awaits integration.
+- Task 2-18 implements SIM20 core terrain/opaque-prop vision with canonical exploration and team sharing. Independent review accepted; final integration/repository checks follow. Own-only controlled snapshots remain until the separate reviewed 2-19 observation/ghost candidate is integrated.
+- Task 2-19 implements SIM21 permitted entities/grids, canonical ghosts, private economy/work fields and copied controller observations. Source and production integration passed independent review; final repository/worker checks follow. Persistent bot handle continuity is an explicit 2-23/full-save requirement, not implicitly solved by transient human projection handles.
 
 The normal initializer currently supports faction-start maps, one placed headquarters and ground starters, with no authored map objects. It does not supply missing paid headquarters recovery recipes. Normal stock/power features keep outcome state in ECS and reject debug commands.
 
@@ -34,3 +42,34 @@ Use one task/branch/PR and merge finished reviewed work promptly after CI. Run f
 The 60 fps gate remains unmet. Earlier qualified baseline was 50.373 fps; an isolated matrix-cache candidate measured 41.499 fps, and a later baseline 47.601 fps. These were not a completed matched pair and establish no causal improvement/regression. The candidate is not on main. Its source and evidence remain on `codex/model-world-cache` and local capture artifacts. Native browser/OS key acceptance also remains open.
 
 No bot skirmish, completed phase-2 exit or phases 3–5 delivery is claimed. Follow the roadmap after the first local match works.
+
+
+Task 2-07a implements SIM22 harvester logistics against merged SIM21 observations.
+Canonical cargo and queue state, current-grant privacy and copied bot cargo are
+integrated; five-credit/second actual Supply Truck activation is a separate balance
+change. Full repository/content checks pass; focused worker proof and publication
+are recorded on the task PR. Keep missing-rate definitions idle until activation.
+
+
+Task 2-07b activates SIM23 Supply Truck mining at the approved five credits/second,
+with original 500-credit capacity and cost/time untouched. Authored compiler
+assertions, scenario metadata and normal goldens are updated. Independent static
+review and repository/content checks pass; publication/CI follows.
+
+
+Task 2-13 implements SIM24 legal weapon targeting/aim/bursts and canonical private
+shot intents against integrated hauling/visibility. Original targeting and root
+integration are separately reviewed; root repository/content checks pass. Next
+flight/contact/damage consumes those intents in the same combat phase. Default
+missing aim is omnidirectional, missing forward arc is exact aim; bounded overflow
+defers launches in stable shooter/weapon order. No damage is applied by this task.
+
+
+Task 2-12a implements SIM25 half-receipt completed sales and paid adjacent manual
+builder repair with atomic producer refunds, carried fractions and private copied
+repair state. It preserves harvesting/targeting replacement rules. Original logic
+passed independent review; integrated root repository/content batch passes.
+2-12b will provisionally activate Field Technician structure repair using the
+existing content-format example: 10 HP/second and 25% full-repair credit price,
+adjacent/manual only. This is a recorded implementation default for later tuning,
+not an additional owner-approved balance or a playtest result.

@@ -1,5 +1,8 @@
 import type { ArmorClass, ResolvedCatalog, ResourceId } from "@open-neo-rts/content";
-import { type Definition, toDefinition } from "./definitions";
+import { type Definition, type RepairDefinition, toDefinition } from "./definitions";
+import type { GameplayWeapon } from "./weapons";
+
+export type { GameplayWarhead, GameplayWeapon } from "./weapons";
 
 type Data = Readonly<Record<string, unknown>>;
 export type GameplayCost = Readonly<Partial<Record<ResourceId, number>>>;
@@ -39,58 +42,7 @@ export interface GameplayResearch {
   readonly effects: readonly GameplayEffect[];
 }
 
-export interface GameplayWarhead {
-  readonly type: string;
-  readonly amount?: number;
-  /** Burn rates stay per second: rounding each tick would erase small rates. */
-  readonly amountPerSecond?: number;
-  readonly versusPerMille?: Readonly<Partial<Record<ArmorClass | "default", number>>>;
-  readonly radiusSubcells?: number;
-  readonly falloffPerMille?: readonly number[];
-  readonly delayTicks?: number;
-  readonly durationTicks?: number;
-  readonly perMille?: number;
-  readonly unit?: string;
-  readonly count?: number;
-  readonly friendlyFire?: boolean;
-  readonly tags: readonly string[];
-}
-
-export interface GameplayWeapon {
-  readonly id: string;
-  readonly targets: readonly string[];
-  readonly rangeSubcells: readonly [number, number];
-  readonly reloadTicks: number;
-  readonly burst?: { readonly count: number; readonly delayTicks: number };
-  readonly scatterSubcells?: number;
-  readonly aim?: string;
-  readonly arcAngle?: number;
-  readonly socket?: string;
-  readonly projectile: {
-    readonly kind: string;
-    readonly speedSubcellsPerTick?: number;
-    readonly gravityPerMille?: number;
-    readonly turnAnglePerTick?: number;
-    readonly flightTicks?: number;
-    readonly fuseTicks?: number;
-    readonly blockedBy?: readonly string[];
-    readonly interceptable?: boolean;
-  };
-  readonly warheads: readonly GameplayWarhead[];
-}
-
-export interface GameplayRepair {
-  readonly targets: {
-    readonly families: readonly string[];
-    readonly roles: readonly string[];
-    readonly tags: readonly string[];
-    readonly structures?: boolean;
-  };
-  readonly rateMilliHealthPerSecond: number;
-  readonly rangeSubcells?: number;
-  readonly costPerMille?: number;
-  readonly automatic?: boolean;
-}
+export type GameplayRepair = RepairDefinition;
 
 /** Authored gameplay inputs only; compilation does not make a definition playable. */
 export interface GameplayDefinition extends Definition {
@@ -100,7 +52,6 @@ export interface GameplayDefinition extends Definition {
   readonly tags: readonly string[];
   readonly armor?: ArmorClass;
   readonly resistPerMille?: Readonly<Record<string, number>>;
-  readonly visionSubcells?: number;
   readonly power?: number;
   readonly pop?: number;
   /** null means no authored paid construction recipe, never free construction. */
@@ -115,6 +66,7 @@ export interface GameplayDefinition extends Definition {
   readonly research: readonly GameplayResearch[];
   readonly turretTurnAnglePerTick?: number;
   readonly harvestCapacity?: number;
+  readonly harvestAmountPerSecond?: number;
   readonly harvestResource?: ResourceId;
   readonly harvestAmount?: number;
   readonly crushable?: boolean;
@@ -328,7 +280,6 @@ export function compileGameplayCatalog(catalog: ResolvedCatalog): GameplayCatalo
       tags: strings(raw.tags),
       ...(raw.armor !== undefined && { armor: raw.armor as ArmorClass }),
       ...(raw.resist !== undefined && { resistPerMille: numbers(raw.resist, 10) }),
-      ...optionalNumber(raw, "vision", "visionSubcells", 1024),
       ...optionalNumber(raw, "power", "power"),
       ...optionalNumber(raw, "pop", "pop"),
       construction:
@@ -361,6 +312,9 @@ export function compileGameplayCatalog(catalog: ResolvedCatalog): GameplayCatalo
         turretTurnAnglePerTick: quantity(data(raw.turret).turnRate, 0x10000, 7200),
       }),
       ...(harvest?.capacity !== undefined && { harvestCapacity: quantity(harvest.capacity) }),
+      ...(harvest?.amountPerSecond !== undefined && {
+        harvestAmountPerSecond: quantity(harvest.amountPerSecond),
+      }),
       ...(harvest?.resource !== undefined && { harvestResource: harvest.resource as ResourceId }),
       ...(harvest?.amount !== undefined && { harvestAmount: quantity(harvest.amount) }),
       ...(raw.destructible !== undefined && optionalValue(data(raw.destructible), "crushable")),

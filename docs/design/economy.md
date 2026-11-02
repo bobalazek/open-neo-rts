@@ -21,7 +21,7 @@ Power structures ──► power capacity ──► keeps everything running
 
 - **Ore fields** are clusters of ore cells. Each cell holds a finite amount and **regrows slowly** up to its cap; fully mined cells regrow from neighbours. Rich fields hold more and regrow faster.
 - **Harvesters** carry a fixed load (e.g. 500 credits worth), mine one cell at a time, then drive to the nearest friendly drop-off structure. When their field is empty they move to the nearest reachable field on their own.
-- **Drop-off docking:** one harvester unloads at a time; others queue in arrival order (deterministic). Unloading takes a few seconds.
+- **Drop-off docking:** one harvester unloads at a time; others queue by arrival tick, then entity ID. The approved provisional unload duration is two seconds. Completed same-Force docks use their first authored exit with radius-aware exterior clearance. Manual orders suspend automatic hauling while preserving cargo; explicit harvest resumes it. Missing or blocked docks retain cargo and retry. Mining rates are definition data; the Supply Truck now mines five credits per second with its existing 500-credit capacity.
 - **Material nodes** are single spots worked by a node-bound structure until depleted ([terrain-and-biomes.md](terrain-and-biomes.md#resource-fields-and-nodes)). The [shared extractor](../project/decisions/2026-11-02-extractor-economy.md) costs 800 credits, takes 20 seconds and consumes 10 power. Provisionally it produces one material per second, or two credits per second on oil; brownout halves output and power-off stops it. Oil uses the map's finite amount when present and is otherwise unlimited. These values await balance playtests.
 - **Salvage:** wrecks hold materials proportional to the destroyed unit's cost. Any faction's builders can clear a wreck for a small amount; the Phoenix Initiative's Salvage Crawlers and Scavenger VTOLs get the full value, plus salvage points ([phoenix-initiative.md](factions/phoenix-initiative.md)).
 
@@ -37,7 +37,7 @@ that mint resources. The owning construction/production lifecycle must ensure a
 paid item is refunded only once. Seat snapshots copy only economically permitted
 banks; other Forces' balances remain private.
 
-- Costs are paid **when production or construction starts**, not reserved earlier. If two co-controllers spend in the same tick, the server order decides, and only what's affordable goes through ([multiplayer.md §8](multiplayer.md#8-adversarial-and-acceptance-tests)).
+- Costs are paid **when production or construction starts**, not reserved earlier. Immediate construction payments follow canonical command order during ingest. Free production enqueueing does not reserve funds: eligible queued starts pay later in the economy phase, in enqueue order across producers. Only affordable work starts ([multiplayer.md §8](multiplayer.md#8-adversarial-and-acceptance-tests)).
 - **Cancel** refunds 100% of what was paid. **Sell** refunds 50% of a structure's cost. Repair costs credits over time and pauses when broke.
 - **Low funds:** production pauses (not cancels) and resumes when credits arrive.
 

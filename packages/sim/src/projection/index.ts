@@ -1,5 +1,6 @@
-// Copied presentation data only. Fog and enemy visibility arrive in phase 2.
-import { hasGrant } from "../commands";
+// Seat-permitted copied state. Canonical fog and structure memory live in the vision feature.
+import { hasGrant, type Scope } from "../commands";
+import { AttackOrder } from "../features/combat";
 import {
   CONSTRUCTION_REFUSALS,
   CONSTRUCTION_WORK_STATES,
@@ -8,9 +9,25 @@ import {
   ConstructionRequest,
   ConstructionSite,
 } from "../features/construction";
-import { type BankSnapshot, type PowerSnapshot, StructurePower } from "../features/economy";
+import {
+  REPAIR_STATES,
+  RepairCredit,
+  RepairOrder,
+  RepairWork,
+} from "../features/construction/repair";
+import {
+  type BankSnapshot,
+  type ExtractionSnapshot,
+  Harvester,
+  type HarvestSnapshot,
+  harvestSnapshot,
+  type PowerSnapshot,
+  StructurePower,
+} from "../features/economy";
 import { Health, OwnerForce, Template, Transform } from "../features/entities";
 import { MoveIntent } from "../features/movement";
+import { PRODUCTION_STATUSES, ProductionItem, ProductionRally } from "../features/production";
+import type { VisionGrid } from "../features/vision";
 import type { Kernel } from "../kernel";
 import type { MatchSetup } from "../match";
 
@@ -28,6 +45,8 @@ export interface PresentedEntity {
   maxHealth: number;
   order: { type: "move" | "attackMove"; x: number; y: number } | null;
   power?: { amount: number; enabled: boolean; powered: boolean };
+  extraction?: ExtractionSnapshot;
+  harvesting?: HarvestSnapshot;
   constructionSite?: true;
   construction?: {
     completedTicks: number;
@@ -36,6 +55,23 @@ export interface PresentedEntity {
     buildersWorking: number;
   };
   constructionOrder?: { site: string; state: (typeof CONSTRUCTION_WORK_STATES)[number] };
+  repairOrder?: { target: string; state: (typeof REPAIR_STATES)[number]; workRemainder: number };
+  repair?: { creditCarry: number; repairersWorking: number };
+  production?: {
+    slots: number;
+    queue: {
+      handle: string;
+      definition: string;
+      slot: number | null;
+      state: (typeof PRODUCTION_STATUSES)[number];
+      completedTicks: number;
+      remainder: number;
+      totalTicks: number;
+      gift: boolean;
+    }[];
+    rally: { x: number; y: number } | null;
+  };
+  attackTarget?: string;
 }
 export interface PresentedConstructionRequest {
   handle: string;
@@ -55,6 +91,22 @@ export interface SeatSnapshot {
   banks?: BankSnapshot[];
   power?: PowerSnapshot[];
   constructionRequests?: PresentedConstructionRequest[];
+  fog?: VisionGrid[];
+  ghosts?: PresentedGhost[];
+}
+
+export interface PresentedGhost {
+  handle: string;
+  group: number;
+  definition: string;
+  force: number;
+  x: number;
+  y: number;
+  facing: number;
+  health: number;
+  maxHealth: number;
+  seen: number;
+  constructionSite?: true;
 }
 
 /** Per-seat handles never contain ECS IDs. Keep this object inside the authoritative host. */
@@ -64,9 +116,21 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
   const handles = new Map<number, string>();
   let nextHandle = 1;
   let visible = new Map<string, number>();
+  const ghostHandles = new Map<number, string>();
+  let nextGhost = 1;
+  let current: Kernel | undefined;
   return {
     snapshot(kernel: Kernel): SeatSnapshot {
+      current = kernel;
       visible = new Map();
+      const permits = (force: number, scope: Scope) =>
+        kernel.visibility
+          ? kernel.visibility.permits(seat, force, scope)
+          : hasGrant(setup.grants, seat, force, scope, kernel.tick);
+      const inspectEconomy = (force: number) =>
+        (["economy.build", "economy.transfer", "production.queue", "research.spend"] as const).some(
+          (scope) => permits(force, scope),
+        );
       for (const id of handles.keys()) if (!kernel.world.isAlive(id)) handles.delete(id);
       const handleOf = (id: number) => {
         let handle = handles.get(id);
@@ -81,29 +145,49 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
       for (const id of kernel.world.query(Template, OwnerForce, Transform, Health)) {
         const world = kernel.world;
         const force = world.get(id, OwnerForce, "force");
-        const inspectPower = kernel.power?.canInspect(seat, force) && world.has(id, StructurePower);
+        const inspectPower =
+          inspectEconomy(force) &&
+          kernel.power?.canInspect(seat, force) &&
+          world.has(id, StructurePower);
         const site = !!setup.normal && world.has(id, ConstructionSite);
-        const inspectSite =
-          site && hasGrant(setup.grants, seat, force, "economy.build", kernel.tick);
+        const inspectSite = site && permits(force, "economy.build");
         const definition = setup.definitions[world.get(id, Template, "definition")];
         if (!definition) throw new Error("Entity has no definition");
         const inspectBuilder =
+          !!setup.normal && definition.role === "builder" && permits(force, "economy.build");
+        const inspectRepair =
           !!setup.normal &&
-          definition.role === "builder" &&
-          hasGrant(setup.grants, seat, force, "economy.build", kernel.tick);
-        // shortcut: no enemy vision before phase 2; expose only Forces this seat can command.
+          (definition.role === "builder" ||
+            definition.id.split(":")[0]?.split(".").at(-1) === "structure") &&
+          permits(force, "economy.build");
+        const inspectHarvester =
+          !!setup.normal && world.has(id, Harvester) && inspectEconomy(force);
+        const inspectProduction =
+          !!setup.normal &&
+          !!(definition.produces?.length || definition.spawnsWith?.length) &&
+          permits(force, "production.queue");
+        const controlled = permits(force, "unit.orders");
         if (
           mode !== "debug-no-fog" &&
-          !hasGrant(setup.grants, seat, force, "unit.orders", kernel.tick) &&
-          !inspectPower &&
-          !inspectSite &&
-          !inspectBuilder
+          !(kernel.visibility
+            ? kernel.visibility.canSeeEntity(seat, id)
+            : controlled ||
+              inspectPower ||
+              inspectSite ||
+              inspectBuilder ||
+              inspectRepair ||
+              inspectHarvester ||
+              inspectProduction)
         )
           continue;
         const handle = handleOf(id);
         const approachSite =
-          setup.normal && world.has(id, ConstructionApproach)
+          inspectBuilder && world.has(id, ConstructionApproach)
             ? world.get(id, ConstructionApproach, "site")
+            : 0;
+        const attackTarget =
+          setup.normal && controlled && world.has(id, AttackOrder)
+            ? world.get(id, AttackOrder, "target")
             : 0;
         entities.push({
           handle,
@@ -114,8 +198,67 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           facing: world.get(id, Transform, "facing"),
           health: world.get(id, Health, "current"),
           maxHealth: definition.health,
+          ...(inspectRepair &&
+            world.has(id, RepairCredit) && {
+              repair: {
+                creditCarry: world.get(id, RepairCredit, "carry"),
+                repairersWorking: world.get(id, RepairCredit, "working"),
+              },
+            }),
+          ...(inspectRepair &&
+            world.has(id, RepairOrder) &&
+            world.isAlive(world.get(id, RepairOrder, "target")) && {
+              repairOrder: {
+                target: handleOf(world.get(id, RepairOrder, "target")),
+                state: REPAIR_STATES[
+                  world.get(id, RepairOrder, "state")
+                ] as (typeof REPAIR_STATES)[number],
+                workRemainder: world.get(id, RepairWork, "remainder"),
+              },
+            }),
+          ...(inspectHarvester && { harvesting: harvestSnapshot(kernel, id, definition) }),
+          ...(attackTarget &&
+            world.isAlive(attackTarget) &&
+            kernel.visibility?.canSeeEntity(seat, attackTarget) && {
+              attackTarget: handleOf(attackTarget),
+            }),
           ...(site && { constructionSite: true }),
-          ...(site &&
+          ...(inspectProduction && {
+            production: {
+              slots: definition.productionSlots ?? 1,
+              queue: world
+                .query(ProductionItem)
+                .filter(
+                  (item) =>
+                    world.get(item, ProductionItem, "producer") === id &&
+                    world.get(item, ProductionItem, "force") === force,
+                )
+                .map((item) => {
+                  const unit = setup.definitions[
+                    world.get(item, ProductionItem, "definition")
+                  ] as MatchSetup["definitions"][number];
+                  return {
+                    handle: handleOf(item),
+                    definition: unit.id,
+                    slot: world.get(item, ProductionItem, "slot") || null,
+                    state: PRODUCTION_STATUSES[
+                      world.get(item, ProductionItem, "status")
+                    ] as (typeof PRODUCTION_STATUSES)[number],
+                    completedTicks: world.get(item, ProductionItem, "completedTicks"),
+                    remainder: world.get(item, ProductionItem, "remainder"),
+                    totalTicks:
+                      world.get(item, ProductionItem, "gift") === 1
+                        ? 0
+                        : (unit.construction?.buildTicks as number),
+                    gift: world.get(item, ProductionItem, "gift") === 1,
+                  };
+                }),
+              rally: world.has(id, ProductionRally)
+                ? { x: world.get(id, ProductionRally, "x"), y: world.get(id, ProductionRally, "y") }
+                : null,
+            },
+          }),
+          ...(inspectSite &&
             world.has(id, ConstructionProgress) && {
               construction: {
                 completedTicks: world.get(id, ConstructionProgress, "completedTicks"),
@@ -126,6 +269,7 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
             }),
           ...(approachSite &&
             world.isAlive(approachSite) &&
+            (!kernel.visibility || kernel.visibility.canSeeEntity(seat, approachSite)) &&
             world.has(approachSite, ConstructionSite) && {
               constructionOrder: {
                 site: handleOf(approachSite),
@@ -134,13 +278,16 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
                 ] as (typeof CONSTRUCTION_WORK_STATES)[number],
               },
             }),
-          order: world.has(id, MoveIntent)
-            ? {
-                type: world.get(id, MoveIntent, "attackMove") === 1 ? "attackMove" : "move",
-                x: world.get(id, MoveIntent, "x"),
-                y: world.get(id, MoveIntent, "y"),
-              }
-            : null,
+          ...(inspectPower &&
+            kernel.extraction?.snapshot(id) && { extraction: kernel.extraction.snapshot(id) }),
+          order:
+            (mode === "debug-no-fog" || controlled) && world.has(id, MoveIntent)
+              ? {
+                  type: world.get(id, MoveIntent, "attackMove") === 1 ? "attackMove" : "move",
+                  x: world.get(id, MoveIntent, "x"),
+                  y: world.get(id, MoveIntent, "y"),
+                }
+              : null,
           ...(kernel.power &&
             inspectPower && {
               power: {
@@ -156,7 +303,7 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
         for (const id of kernel.world.query(ConstructionRequest)) {
           const world = kernel.world,
             force = world.get(id, ConstructionRequest, "force");
-          if (!hasGrant(setup.grants, seat, force, "economy.build", kernel.tick)) continue;
+          if (!permits(force, "economy.build")) continue;
           const refused = world.get(id, ConstructionRequest, "status") === 1;
           constructionRequests.push({
             handle: handleOf(id),
@@ -172,17 +319,87 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
             }),
           });
         }
+      const fog: VisionGrid[] = [];
+      const ghosts: PresentedGhost[] = [];
+      if (mode === "controlled" && kernel.visibility) {
+        for (const { force } of kernel.visibility.groupsForSeat(seat)) {
+          const grid = kernel.vision?.copyGrid(force);
+          if (grid) fog.push(grid);
+        }
+        const present = new Set(visible.values());
+        for (const { group, record } of kernel.visibility.recordsForSeat(seat)) {
+          if (present.has(record.entity)) continue;
+          const definition = setup.definitions[record.definition];
+          if (!definition) throw new Error("Unknown remembered structure definition");
+          let handle = ghostHandles.get(record.entity);
+          if (!handle) {
+            handle = `g${nextGhost++}`;
+            ghostHandles.set(record.entity, handle);
+          }
+          ghosts.push({
+            handle,
+            group,
+            definition: definition.id,
+            force: record.force,
+            x: record.x,
+            y: record.y,
+            facing: record.facing,
+            health: record.health,
+            maxHealth: definition.health,
+            seen: record.seen,
+            ...(record.site && { constructionSite: true }),
+          });
+        }
+      }
+      const published = new Set(visible.values());
+      for (const id of handles.keys()) if (!published.has(id)) handles.delete(id);
       return {
         tick: kernel.tick,
         mode,
         entities,
-        ...(kernel.economy && { banks: kernel.economy.snapshot(seat) }),
-        ...(kernel.power && { power: kernel.power.snapshot(seat) }),
+        ...(kernel.economy && {
+          banks: kernel.economy.snapshot(seat).filter((bank) => inspectEconomy(bank.force)),
+        }),
+        ...(kernel.power && {
+          power: kernel.power.snapshot(seat).filter((power) => inspectEconomy(power.force)),
+        }),
         ...(setup.normal && { constructionRequests }),
+        ...(mode === "controlled" && kernel.visibility && { fog, ghosts }),
       };
     },
-    resolve(handle: unknown): number | undefined {
-      return typeof handle === "string" ? visible.get(handle) : undefined;
+    resolve(handle: unknown, scope?: Scope): number | undefined {
+      const id = typeof handle === "string" ? visible.get(handle) : undefined;
+      if (id === undefined || !current?.world.isAlive(id)) return undefined;
+      if (mode === "debug-no-fog") return id;
+      const { world } = current;
+      const request = !!setup.normal && world.has(id, ConstructionRequest);
+      const item = !!setup.normal && world.has(id, ProductionItem);
+      const force = request
+        ? world.get(id, ConstructionRequest, "force")
+        : item
+          ? world.get(id, ProductionItem, "force")
+          : world.has(id, OwnerForce)
+            ? world.get(id, OwnerForce, "force")
+            : undefined;
+      if (force === undefined) return undefined;
+      const permits = (required: Scope) =>
+        current?.visibility
+          ? current.visibility.permits(seat, force, required)
+          : hasGrant(setup.grants, seat, force, required, current?.tick ?? 0);
+      if (scope && !permits(scope)) return undefined;
+      if (request) return permits("economy.build") ? id : undefined;
+      if (item) return permits("production.queue") ? id : undefined;
+      return current.visibility
+        ? current.visibility.canSeeEntity(seat, id)
+          ? id
+          : undefined
+        : permits("unit.orders") ||
+            permits("economy.build") ||
+            permits("economy.transfer") ||
+            permits("production.queue") ||
+            permits("research.spend")
+          ? id
+          : undefined;
     },
   };
 }

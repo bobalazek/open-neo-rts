@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseTerrain } from "@open-neo-rts/content";
 import { checkpointHash, step } from "../../kernel";
 import { createMatch, type MatchMap, SIM_VERSION, toMatchResources } from "../../match";
+import { compileOreCells, resourceNodeOrigin } from "../../match-map";
 import { parseScenario, runScenario, SCENARIO_FORMAT } from "../../snapshots";
 import { StructurePower } from "../economy";
 import {
@@ -11,6 +12,7 @@ import {
   type GameplayDefinition,
   Health,
   OwnerForce,
+  spawnEntity,
   Template,
   Transform,
   toDefinition,
@@ -118,11 +120,115 @@ function state() {
   return createNormalMatchSetup(options());
 }
 
+test("normal setup retains complete compiled weapon, armour, resistance and turret data", () => {
+  const input = options();
+  const weapon = {
+    id: "fixture",
+    targets: ["ground"],
+    rangeSubcells: [0, 4096] as const,
+    reloadTicks: 20,
+    aim: "turret",
+    projectile: { kind: "bullet", speedSubcellsPerTick: 1024, blockedBy: ["structures"] },
+    warheads: [
+      { type: "damage", amount: 10, versusPerMille: { structure: 500 }, tags: ["explosive"] },
+    ],
+  };
+  const definitions = catalog.definitions.map((definition) =>
+    definition.kind === "structure"
+      ? {
+          ...definition,
+          armor: "structure" as const,
+          resistPerMille: { fire: 500 },
+          turretTurnAnglePerTick: 100,
+          weapons: [weapon],
+        }
+      : definition,
+  );
+  const setup = createNormalMatchSetup({ ...input, catalog: { ...catalog, definitions } });
+  expect(
+    setup.definitions.find(
+      (definition) =>
+        definition.id === definitions.find((definition) => definition.kind === "structure")?.id,
+    ),
+  ).toMatchObject({
+    armor: "structure",
+    resistPerMille: { fire: 500 },
+    turretTurnAnglePerTick: 100,
+    weapons: [weapon],
+  });
+  expect(() => createMatch(setup)).not.toThrow();
+});
+
+test("normal setup preserves authored vision and validates fog modes", () => {
+  const input = options();
+  const setup = createNormalMatchSetup({ ...input, settings: { fog: "explored" } });
+  expect(setup.normal?.settings.fog).toBe("explored");
+  for (const definition of setup.definitions)
+    expect(definition.visionSubcells).toBe(
+      input.catalog.definitions.find((entry) => entry.id === definition.id)?.visionSubcells,
+    );
+  const kernel = createMatch(setup);
+  expect(kernel.vision?.mode).toBe("explored");
+  expect(kernel.vision?.copyGrid(1)?.cells.some((cell) => cell === 0)).toBe(false);
+  expect(kernel.vision?.copyGrid(1)?.cells.some((cell) => cell === 2)).toBe(true);
+  expect(state().normal?.settings.fog).toBe("standard");
+  const normal = setup.normal;
+  if (!normal) throw new Error("Expected normal setup");
+  expect(() =>
+    createMatch({
+      ...setup,
+      normal: {
+        ...normal,
+        settings: { ...normal.settings, fog: "invalid" as "standard" },
+      },
+    }),
+  ).toThrow();
+});
+
+test("normal setup preserves data-defined extractor rates and copies their immutable match inputs", () => {
+  const input = options();
+  const base = catalog.definitions.find(
+    (definition) => definition.kind === "structure",
+  ) as GameplayDefinition;
+  const producer: GameplayDefinition = {
+    ...base,
+    id: "core.structure:neutral/producer",
+    role: "extractor",
+    power: -10,
+    footprint: [2, 2],
+    exits: undefined,
+    nodeKinds: ["materials"],
+    extraction: { materials: { resource: "materials", amountPerSecond: 1 } },
+  };
+  const setup = createNormalMatchSetup({
+    ...input,
+    catalog: { ...catalog, definitions: [...catalog.definitions, producer] },
+  });
+  const definition = setup.definitions.find((definition) => definition.id === producer.id);
+  expect(definition?.extraction).toEqual(producer.extraction);
+  const kernel = createMatch(setup);
+  const matchProducer = setup.definitions.findIndex((definition) => definition.id === producer.id);
+  const resource = setup.map.resources?.find((resource) => resource.kind === "materials");
+  if (!resource) throw new Error("Missing fixture material node");
+  const origin = resourceNodeOrigin(resource);
+  const entity = spawnEntity(kernel, matchProducer, producer, {
+    definition: producer.id,
+    force: 1,
+    x: origin.x * 1024,
+    y: origin.y * 1024,
+    facing: 0,
+  });
+  Reflect.set(producer.extraction?.materials as object, "amountPerSecond", 9999);
+  for (let tick = 0; tick < 20; tick++) step(kernel, []);
+  expect(kernel.economy?.balance(1)?.materials).toBe(1);
+  expect(kernel.extraction?.snapshot(entity)?.remaining).toBe((resource.amount as number) - 1);
+});
+
 test("normal initialization creates the authored headquarters, two builders, harvester and three infantry per Force without commands", () => {
   const setup = state();
   const kernel = createMatch(setup);
   const ids = kernel.world.query(Template, OwnerForce, Health, Transform);
-  expect(checkpointHash(kernel)).toMatchInlineSnapshot(`"ae83e3fd8c458e31"`);
+  expect(checkpointHash(kernel)).toMatchInlineSnapshot(`"546cd5a52356f5c8"`);
   expect(ids).toHaveLength(14);
   expect(kernel.tick).toBe(0);
   expect(kernel.log).toEqual([]);
@@ -193,7 +299,7 @@ test("normal setup survives JSON scenario/worker validation and canonical replay
   expect(runScenario(scenario, { ticks: 2 })).toMatchInlineSnapshot(`
     [
       {
-        "hash": "05e88e9b90e1c8b8",
+        "hash": "c8652b8de2ae48f3",
         "tick": 2,
       },
     ]
@@ -292,4 +398,32 @@ test("blocked headquarters, disconnected spawns and missing reachable ore refuse
   expect(() => createMatch(createNormalMatchSetup({ ...base, map: disconnected }))).toThrow(
     "disconnected",
   );
+});
+
+test("startup requires reachable stock rather than reachable zero-cap ore geometry", () => {
+  const base = options();
+  const water = [...base.map.terrain.water];
+  for (let y = 6; y <= 8; y++)
+    for (let x = 19; x <= 21; x++) water[y * base.map.terrain.width + x] = 1;
+  water[7 * base.map.terrain.width + 20] = 2;
+  const map: MatchMap = {
+    ...base.map,
+    terrain: { ...base.map.terrain, water },
+    resources: toMatchResources([{ kind: "ore", position: [20, 8], radius: 1, amount: 1 }]),
+  };
+  expect(compileOreCells(map).filter(({ cap }) => cap > 0)).toEqual([
+    { cell: 7 * map.terrain.width + 20, cap: 1 },
+  ]);
+  expect(() => createMatch(createNormalMatchSetup({ ...base, map }))).toThrow("cannot reach ore");
+  expect(() =>
+    createMatch(
+      createNormalMatchSetup({
+        ...base,
+        map: {
+          ...map,
+          resources: toMatchResources([{ kind: "ore", position: [20, 8], radius: 1, amount: 5 }]),
+        },
+      }),
+    ),
+  ).not.toThrow();
 });

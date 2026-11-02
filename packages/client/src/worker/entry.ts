@@ -147,21 +147,42 @@ port.onmessage = ({ data }) => {
         if (isRecord(payload)) {
           payload = { ...payload };
           const fields = payload as Record<string, unknown>;
-          if (type === "unit.move" || type === "unit.attackMove" || type === "unit.stop") {
+          if (
+            type === "unit.move" ||
+            type === "unit.attackMove" ||
+            type === "unit.stop" ||
+            type === "unit.harvest" ||
+            type === "unit.attack"
+          ) {
             if (Array.isArray(fields.entities))
-              fields.entities = fields.entities.map((handle) => projection.resolve(handle) ?? -1);
-          } else if (type === "economy.build" || type === "economy.assistConstruction") {
+              fields.entities = fields.entities.map(
+                (handle) => projection.resolve(handle, "unit.orders") ?? -1,
+              );
+            if (type === "unit.attack") fields.entity = projection.resolve(fields.entity) ?? -1;
+          } else if (
+            type === "economy.build" ||
+            type === "economy.assistConstruction" ||
+            type === "economy.repair"
+          ) {
             if (Array.isArray(fields.builders))
-              fields.builders = fields.builders.map((handle) => projection.resolve(handle) ?? -1);
-            if (type === "economy.assistConstruction")
+              fields.builders = fields.builders.map(
+                (handle) => projection.resolve(handle, "economy.build") ?? -1,
+              );
+            if (type === "economy.assistConstruction" || type === "economy.repair")
               fields.entity = projection.resolve(fields.entity) ?? -1;
           } else if (
             type === "debug.remove" ||
             type === "debug.setHealth" ||
             type === "economy.power" ||
-            type === "economy.cancelConstruction"
+            type === "economy.cancelConstruction" ||
+            type === "economy.sell" ||
+            type === "economy.cancelRepair" ||
+            type === "production.enqueue" ||
+            type === "production.rally"
           )
             fields.entity = projection.resolve(fields.entity) ?? -1;
+          else if (type === "production.cancel")
+            fields.item = projection.resolve(fields.item) ?? -1;
         }
         const command = { tick: kernel.tick, seat, sequence: sequence++, type, payload };
         const validation = validateCommands([command], kernel)[0];

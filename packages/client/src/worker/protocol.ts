@@ -9,7 +9,12 @@ import type {
   SeatSnapshot,
   SpawnPlacement,
 } from "@open-neo-rts/sim";
-import { CONSTRUCTION_REFUSALS } from "@open-neo-rts/sim";
+import {
+  CONSTRUCTION_REFUSALS,
+  EXTRACTION_STATUSES,
+  HARVEST_STATUSES,
+  PRODUCTION_STATUSES,
+} from "@open-neo-rts/sim";
 
 export interface PlacementDiagnostic extends SpawnPlacement {
   /** Tick evaluated by the authoritative checker. */
@@ -168,6 +173,58 @@ function isBankSnapshot(value: unknown): boolean {
   );
 }
 
+function isExtractionSnapshot(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Reflect.ownKeys(value).length !== 3
+  )
+    return false;
+  const kind: unknown = Object.getOwnPropertyDescriptor(value, "kind")?.value;
+  const remaining: unknown = Object.getOwnPropertyDescriptor(value, "remaining")?.value;
+  const status: unknown = Object.getOwnPropertyDescriptor(value, "status")?.value;
+  if (!EXTRACTION_STATUSES.some((valid) => valid === status)) return false;
+  if (status === "invalid_node") return kind === null && remaining === null;
+  if (kind !== "materials" && kind !== "oil") return false;
+  if (remaining === null) return kind === "oil" && status !== "depleted";
+  return (
+    typeof remaining === "number" &&
+    Number.isInteger(remaining) &&
+    remaining >= 0 &&
+    remaining <= 0x7fffffff &&
+    (status !== "depleted" || remaining === 0)
+  );
+}
+
+function isHarvestSnapshot(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Reflect.ownKeys(value).length !== 4
+  )
+    return false;
+  const cargo: unknown = Object.getOwnPropertyDescriptor(value, "cargo")?.value;
+  const capacity: unknown = Object.getOwnPropertyDescriptor(value, "capacity")?.value;
+  const status: unknown = Object.getOwnPropertyDescriptor(value, "status")?.value;
+  const unloadTicks: unknown = Object.getOwnPropertyDescriptor(value, "unloadTicks")?.value;
+  return (
+    typeof cargo === "number" &&
+    Number.isInteger(cargo) &&
+    cargo >= 0 &&
+    typeof capacity === "number" &&
+    Number.isInteger(capacity) &&
+    capacity >= 1 &&
+    capacity <= 0x7fffffff &&
+    cargo <= capacity &&
+    HARVEST_STATUSES.some((valid) => valid === status) &&
+    typeof unloadTicks === "number" &&
+    Number.isInteger(unloadTicks) &&
+    unloadTicks >= 0 &&
+    unloadTicks <= 40 &&
+    (status !== "bank_full" || (unloadTicks === 40 && cargo > 0))
+  );
+}
+
 function isPowerSnapshot(value: unknown): boolean {
   if (
     !isRecord(value) ||
@@ -208,6 +265,94 @@ function isEntityPower(value: unknown): boolean {
     typeof powered === "boolean" &&
     (enabled || !powered)
   );
+}
+
+const bounded = (value: unknown, max = 0x7fffffff) =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
+const exact = (value: Record<string, unknown>, keys: readonly string[]) =>
+  Object.getPrototypeOf(value) === Object.prototype &&
+  Reflect.ownKeys(value).length === keys.length &&
+  keys.every((key) => Object.hasOwn(value, key));
+
+function isFog(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > 8) return false;
+  let previous = -1,
+    width = 0,
+    height = 0;
+  for (const grid of value) {
+    if (
+      !isRecord(grid) ||
+      !exact(grid, ["group", "width", "height", "cells"]) ||
+      !bounded(grid.group) ||
+      Number(grid.group) <= previous ||
+      !bounded(grid.width, 512) ||
+      !grid.width ||
+      !bounded(grid.height, 512) ||
+      !grid.height ||
+      !(grid.cells instanceof Uint8Array) ||
+      Object.getPrototypeOf(grid.cells) !== Uint8Array.prototype ||
+      grid.cells.length !== Number(grid.width) * Number(grid.height) ||
+      Reflect.ownKeys(grid.cells).length !== grid.cells.length ||
+      !grid.cells.every((cell) => cell <= 2) ||
+      (width !== 0 && (grid.width !== width || grid.height !== height))
+    )
+      return false;
+    previous = Number(grid.group);
+    width = Number(grid.width);
+    height = Number(grid.height);
+  }
+  return true;
+}
+
+function isGhosts(value: unknown, fog: unknown, tick: number, entities: unknown[]): boolean {
+  if (!Array.isArray(value) || !Array.isArray(fog)) return false;
+  const handles = new Set(entities.filter(isRecord).map((entity) => entity.handle));
+  for (const ghost of value) {
+    if (
+      !isRecord(ghost) ||
+      !exact(ghost, [
+        "handle",
+        "group",
+        "definition",
+        "force",
+        "x",
+        "y",
+        "facing",
+        "health",
+        "maxHealth",
+        "seen",
+        ...(ghost.constructionSite === undefined ? [] : ["constructionSite"]),
+      ]) ||
+      typeof ghost.handle !== "string" ||
+      !/^g[1-9][0-9]*$/.test(ghost.handle) ||
+      handles.has(ghost.handle) ||
+      typeof ghost.definition !== "string" ||
+      !/^([a-z0-9-]+\.)?structure:[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(ghost.definition) ||
+      !bounded(ghost.force) ||
+      !bounded(ghost.group) ||
+      !bounded(ghost.facing, 0xffff) ||
+      !bounded(ghost.health, 0xffffffff) ||
+      !ghost.health ||
+      !bounded(ghost.maxHealth, 0x7fffffff) ||
+      !ghost.maxHealth ||
+      !bounded(ghost.seen, tick) ||
+      !point(ghost) ||
+      Number(ghost.x) % 1024 !== 0 ||
+      Number(ghost.y) % 1024 !== 0 ||
+      Number(ghost.facing) % 0x4000 !== 0 ||
+      (ghost.constructionSite !== undefined && ghost.constructionSite !== true)
+    )
+      return false;
+    const grid = fog.find((entry) => isRecord(entry) && entry.group === ghost.group);
+    if (
+      !isRecord(grid) ||
+      Number(ghost.x) >= Number(grid.width) * 1024 ||
+      Number(ghost.y) >= Number(grid.height) * 1024
+    )
+      return false;
+    handles.add(ghost.handle);
+  }
+  return true;
 }
 
 export function isOverlayData(value: unknown): value is DebugOverlayData {
@@ -314,6 +459,15 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
     (state.overlays.tick !== snapshot.tick || snapshot.mode !== "debug-no-fog")
   )
     return false;
+  if (state.hash !== undefined && snapshot.mode !== "debug-no-fog") return false;
+  if (snapshot.fog !== undefined || snapshot.ghosts !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !isFog(snapshot.fog) ||
+      !isGhosts(snapshot.ghosts, snapshot.fog, Number(snapshot.tick), snapshot.entities)
+    )
+      return false;
+  }
   if (snapshot.banks !== undefined) {
     if (
       snapshot.mode !== "controlled" ||
@@ -373,14 +527,113 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
       previous = Number(power.force);
     }
   }
-  return snapshot.entities.every((entity: unknown) => {
+  const entityHandles = new Set();
+  return [...snapshot.entities].every((entity: unknown) => {
     if (
       !isRecord(entity) ||
       typeof entity.handle !== "string" ||
       typeof entity.definition !== "string"
     )
       return false;
+    if (entityHandles.has(entity.handle)) return false;
+    entityHandles.add(entity.handle);
+    if (
+      Reflect.ownKeys(entity).some(
+        (key) =>
+          typeof key !== "string" ||
+          ![
+            "handle",
+            "definition",
+            "force",
+            "x",
+            "y",
+            "facing",
+            "health",
+            "maxHealth",
+            "order",
+            "power",
+            "extraction",
+            "harvesting",
+            "constructionSite",
+            "construction",
+            "constructionOrder",
+            "production",
+            "attackTarget",
+            "repair",
+            "repairOrder",
+          ].includes(key),
+      ) ||
+      !bounded(entity.force) ||
+      !point(entity) ||
+      !bounded(entity.facing, 0xffff) ||
+      !bounded(entity.health, 0xffffffff) ||
+      !bounded(entity.maxHealth)
+    )
+      return false;
     if (entity.constructionSite !== undefined && entity.constructionSite !== true) return false;
+    if (
+      entity.harvesting !== undefined &&
+      (snapshot.mode !== "controlled" || !isHarvestSnapshot(entity.harvesting))
+    )
+      return false;
+    if (entity.production !== undefined) {
+      const production = entity.production;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(production) ||
+        Object.getPrototypeOf(production) !== Object.prototype ||
+        Reflect.ownKeys(production).length !== 3 ||
+        !Number.isInteger(production.slots) ||
+        Number(production.slots) < 1 ||
+        Number(production.slots) > 5 ||
+        !Array.isArray(production.queue) ||
+        production.queue.length > 1005 ||
+        ![...production.queue].every((item: unknown) => {
+          if (
+            !isRecord(item) ||
+            Object.getPrototypeOf(item) !== Object.prototype ||
+            Reflect.ownKeys(item).length !== 8 ||
+            typeof item.handle !== "string" ||
+            typeof item.definition !== "string" ||
+            !/^([a-z0-9-]+\.)?unit:[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(item.definition) ||
+            typeof item.gift !== "boolean" ||
+            typeof item.state !== "string" ||
+            !PRODUCTION_STATUSES.some((state) => state === item.state) ||
+            ![item.completedTicks, item.remainder, item.totalTicks].every(Number.isInteger) ||
+            Number(item.totalTicks) < 0 ||
+            Number(item.totalTicks) > 0x7fffffff ||
+            Number(item.completedTicks) < 0 ||
+            Number(item.completedTicks) > Number(item.totalTicks) ||
+            Number(item.remainder) < 0 ||
+            Number(item.remainder) > 999 ||
+            (item.completedTicks === item.totalTicks && item.remainder !== 0)
+          )
+            return false;
+          return (
+            item.slot === null ||
+            (Number.isInteger(item.slot) &&
+              Number(item.slot) >= 1 &&
+              Number(item.slot) <= Number(production.slots))
+          );
+        }) ||
+        (production.rally !== null &&
+          (!isRecord(production.rally) ||
+            Reflect.ownKeys(production.rally).length !== 2 ||
+            !point(production.rally)))
+      )
+        return false;
+      const queue = production.queue as { handle: string; gift: boolean }[];
+      if (
+        queue.filter((item) => !item.gift).length > 5 ||
+        new Set(queue.map((item) => item.handle)).size !== queue.length
+      )
+        return false;
+    }
+    if (
+      entity.attackTarget !== undefined &&
+      (typeof entity.attackTarget !== "string" || !/^e[1-9][0-9]*$/.test(entity.attackTarget))
+    )
+      return false;
     if (entity.construction !== undefined) {
       const progress = entity.construction;
       if (
@@ -420,6 +673,43 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
       )
         return false;
     }
+    if (entity.repairOrder !== undefined) {
+      const order = entity.repairOrder;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(order) ||
+        Object.getPrototypeOf(order) !== Object.prototype ||
+        Reflect.ownKeys(order).length !== 3 ||
+        typeof order.target !== "string" ||
+        typeof order.state !== "string" ||
+        !["approaching", "working", "blocked", "funds", "grant"].includes(order.state) ||
+        !Number.isInteger(order.workRemainder) ||
+        Number(order.workRemainder) < 0 ||
+        Number(order.workRemainder) >= 20_000
+      )
+        return false;
+    }
+    if (entity.repair !== undefined) {
+      const repair = entity.repair;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(repair) ||
+        Object.getPrototypeOf(repair) !== Object.prototype ||
+        Reflect.ownKeys(repair).length !== 2 ||
+        !Number.isInteger(repair.creditCarry) ||
+        Number(repair.creditCarry) < 0 ||
+        Number(repair.creditCarry) >= Number(entity.maxHealth) ||
+        !Number.isInteger(repair.repairersWorking) ||
+        Number(repair.repairersWorking) < 0 ||
+        Number(repair.repairersWorking) > 0xffffffff
+      )
+        return false;
+    }
+    if (
+      entity.extraction !== undefined &&
+      (snapshot.mode !== "controlled" || !isExtractionSnapshot(entity.extraction))
+    )
+      return false;
     if (
       ![entity.force, entity.x, entity.y, entity.facing, entity.health, entity.maxHealth].every(
         Number.isInteger,

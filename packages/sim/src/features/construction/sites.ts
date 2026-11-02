@@ -2,11 +2,14 @@ import { type ConstructionBuild, hasGrant } from "../../commands";
 import { defineComponent } from "../../ecs";
 import type { Feature, Kernel } from "../../kernel";
 import type { MatchSetup } from "../../match";
+import { clearAttackOrder } from "../combat";
 import type { StockResourceId } from "../economy";
+import { suspendHarvesting } from "../economy/harvesting";
 import { type Definition, Health, OwnerForce, spawnEntity, Template, Transform } from "../entities";
 import { checkSpawnPlacement, type SpawnCell } from "../entities/placement";
 import { MoveIntent, MovementFailure } from "../movement";
 import { ConstructionSite } from ".";
+import { suspendRepair } from "./repair";
 
 export const CONSTRUCTION_CLEARANCE_TICKS = 40;
 /** Proven investment, kept separately from the site's completion marker. Destruction loses it. */
@@ -62,6 +65,9 @@ export function clearConstructionOrder(kernel: Kernel, builder: number): void {
 }
 
 export function assignBuilderConstruction(kernel: Kernel, builder: number, target: number): void {
+  clearAttackOrder(kernel, builder);
+  suspendRepair(kernel, builder);
+  suspendHarvesting(kernel, builder);
   clearConstructionOrder(kernel, builder);
   kernel.world.add(builder, BuilderConstruction, { target });
 }
@@ -393,6 +399,9 @@ export function constructionFeature(
           minY = Math.min(...ys),
           maxY = Math.max(...ys);
         for (const id of ids) {
+          suspendHarvesting(kernel, id);
+          clearAttackOrder(kernel, id);
+          suspendRepair(kernel, id);
           if (
             world.has(id, BuilderConstruction) &&
             world.get(id, BuilderConstruction, "target") !== request

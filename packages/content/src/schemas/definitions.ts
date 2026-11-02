@@ -53,7 +53,9 @@ const cost = rec(int(0), new RegExp(`^(${RESOURCES.map((r) => r.id).join("|")})$
 const resourceShape = obj({
   kind: oneOf(["ore", ...NODE_KINDS]),
   position: arr(num(0, 512, "cells"), 2, 2),
-  amount: opt(int(1, undefined, "required for ore/materials; oil depletion is undecided")),
+  amount: opt(
+    int(1, undefined, "finite stock; required for ore/materials; omitted oil is unlimited"),
+  ),
   radius: opt(num(0, 20, "cells")),
 });
 const mapResource: Schema = {
@@ -306,7 +308,7 @@ export const SCHEMAS = {
     weapons: arr(weapon),
     abilities: opt(arr(ability)),
     turret: opt(obj({ turnRate: num(0, 3600, "degrees per second") })),
-    harvest: opt(obj({ capacity: int(1) })),
+    harvest: opt(obj({ capacity: int(1), amountPerSecond: opt(int(1, 0x7fffffff)) })),
     transport: opt(obj({ slots: int(1, 20) })),
     ammo: opt(int(1, 50, "attack runs before rearming (fixed-wing)")),
     repair: opt(repair),
@@ -336,6 +338,12 @@ export const SCHEMAS = {
     footprint: arr(int(1, 8), 2, 2),
     cells: opt(arr(str(/^[lsw]+$/), 1, 8)),
     nodeKinds: opt(arr(oneOf(NODE_KINDS), 1, NODE_KINDS.length)),
+    extraction: opt(
+      rec(
+        obj({ resource: oneOf(["credits", "materials"]), amountPerSecond: int(1, 0x7fffffff) }),
+        /^(materials|oil)$/,
+      ),
+    ),
     power: int(-500, 500, "+ produced, - used"),
     vision: num(0, 40, "cells"),
     pop: opt(int(0)),
@@ -343,6 +351,16 @@ export const SCHEMAS = {
     abilities: opt(arr(ability)),
     research: opt(arr(research)),
     spawnsWith: opt(arr(idOf("unit"))),
+    productionSlots: opt(
+      int(1, 5, "simultaneously active unit items; total player queue limit is five"),
+    ),
+    exits: opt(
+      arr(
+        obj({ side: oneOf(["north", "east", "south", "west"]), cell: arr(int(0, 7), 2, 2) }),
+        1,
+        8,
+      ),
+    ),
     dock: opt(bool()),
     pads: opt(int(1, 8, "aircraft pads")),
     garrison: opt(obj({ slots: int(1, 20) })),

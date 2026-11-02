@@ -35,7 +35,7 @@ The game is only as trustworthy as its determinism. Most of the testing effort g
 
 ### Map-aware command-log format (version 2)
 
-The JSON envelope is `{ "format": 2, "simVersion": 14, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
+The JSON envelope is `{ "format": 2, "simVersion": 25, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
 
 Optional `setup.normal` records the normal starting kit, content identity, selected
 spawns/teams and resolved starting settings. Normal startup creates real entities
@@ -78,6 +78,65 @@ preserving newer orders during cleanup. The worker journey builds, stops,
 resumes and completes an authored reactor, checks power activation and refuses
 an unfinished-construction refund after completion. Debug state goldens remain
 unchanged.
+
+SIM15 adds independent resource-node lifetime and per-extractor integer work.
+Normal-start goldens are `8257214c396e5970` initially and `d66fd6da6a662ec8` at
+tick two. Focused checks cover exact yields, brownout/shutdown, finite/unlimited
+nodes, ownership, rebuild/duplicate claims, overflow and private status. A worker
+journey builds a real extractor using approved fixture balance, then checks
+full/half/no output and finite depletion. Engine coverage is independent of the
+separate authored balance activation. Raw ECS serialization is covered; executing
+a restored kernel remains later save/restore acceptance. Debug hashes are unchanged.
+
+SIM16 activates the owner's provisional extractor recipe/rates in actual content.
+Authored compiler assertions check the 800-credit/400-tick recipe, both outputs
+and existing builder availability. Normal-start fixture and debug state hashes
+remain unchanged; their inputs do not use that newly activated recipe. Scenario
+headers advance deliberately without manufacturing changed state goldens.
+
+SIM17 adds production queues, receipts, once-only gifts and rallies to canonical
+state. Normal-start goldens are `d04aa82330f93687` initially and
+`8b8eeb750dda41f4` at tick two. Focused regressions cover parallel slots, FIFO
+limits, competing starts in enqueue order, cancellation/death/refund overflow,
+power, population, grants, rotated/radius-aware blocked exits, gifts and rallies.
+The worker journey constructs a Barracks fixture, pays only active slots, cancels
+queued/paid items, pauses work on power-off and produces a rallying soldier.
+Actual authored production metadata activation is a separate faction change.
+Debug state hashes remain unchanged.
+
+SIM18 activates actual tier-1 producer exits and two Barracks slots. Normal-start
+goldens become `591ee483e603a15d` initially and `e42e33c5cd6e2094` at tick two;
+the starting headquarters now carries its authored exit. Compiler assertions
+check exits, slots, produced units and the valid zero-population included truck.
+The War Factory scenario metadata follows conversion; debug state hashes remain
+unchanged. The synthetic 2×2 extractor fixture explicitly omits inherited 3×3
+headquarters exits instead of weakening semantic validation.
+
+SIM19 adds canonical ore-cell stock, caps and eligible regrowth time. Normal-start
+goldens become `540efd00592032f2` initially and `8520c8ea79fb7845` at tick two.
+Tests cover exact budgets/remainders, clipping/overlaps/overflow, mining bounds,
+neighbour-seeded regrowth, match isolation and restored-cell continuation.
+Startup rejects reachable zero-cap cells when all actual stock is inaccessible.
+Debug state hashes are unchanged; no global ore snapshot or hauling is claimed.
+
+SIM20 adds authored vision metadata, normal fog mode and canonical exploration.
+Normal-start goldens become `56b929058985be63` initially and `38a78eb76ef7cd23`
+at tick two. Focused regressions cover circular range, below-cliff occlusion,
+opaque endpoints/corner ties, movement/death/ownership/site completion, teams,
+copied grids, strict same-match load and derived-cache rebuild. Normal startup
+wires vision; debug can explicitly opt in without changing its default hashes.
+`load()` validates feature layout/groups; the future outer save envelope owns
+sim/map/content identity. No ghost/client fog publication is claimed until 2-19.
+
+SIM21 publishes permitted fog/entities and canonical last-seen structure ghosts.
+Normal-start goldens are `21a72d86e553f749` initially and `eaa9b33495e51921` at
+tick two. Regressions cover hidden changes, re-observed empty sites, private
+work/economy, expired grants, stale/ghost handles, copied AI observations and
+grant-transition parity. Production integration additionally deep-copies queue
+items/rallies and resolves bot cancellation through private item handles.
+The default debug path retains numeric scripted commands and state hashes;
+controllers receive observations rather than a live World. Full-save bot-handle
+continuity and event-producing integrations remain their later tasks.
 
 `setup` contains:
 
@@ -123,3 +182,44 @@ On a browser scenario golden mismatch, Playwright attaches two browser traces an
 - **Browser jobs:** Chromium, Firefox and WebKit run in separate matrix jobs with the same tests and unchanged 15-minute job limits. Linux Firefox uses headed Xvfb/Mesa for WebGL; the other engines remain headless. Keep smoke journeys bounded and use the existing initialization readiness budget for cold map loads, inside the normal test deadline.
 - **Fixtures:** `@open-neo-rts/sim/testing` exports fresh 8×8 `flatMap()` and `terrainMap()` inputs (the latter includes a plateau, ramp, water, surfaces and biomes), `easternCollectiveTier1Definitions()` (the seven original tier-1 unit JSON files converted to integers) and `createCommandLog()`. Each log has `move(tick, seat, entities, x, y)`, `stop(tick, seat, entities)`, `spawn(tick, seat, definition, force, x, y, facing = 0)` and `spawnArmy(tick, seat, count, definition, force, x, y, facing = 0)`. They return canonical commands, assigning sequences across seats and types from 0 per tick within that log; use one builder for each command log. Army spawning returns commands for N units at the same position, without changing the world. `scriptedController({ [issueTick]: commands })` returns a controller for `registerController`: it emits at the issue tick, and the kernel executes those commands on the following tick.
 - No snapshot testing of rendered images until the art direction settles.
+
+
+SIM22 adds canonical harvester cargo, fractional mining, dock queues and unloading.
+Normal-start goldens are `4d1024873c7bb600` initially and `1c59faf5b7f7dde9`
+at tick two. Focused checks cover finite stock, actual radius-aware rotated docks,
+FIFO order, interrupted work, stop/resume, blocked or destroyed docks, bank overflow,
+cargo loss on death and economic privacy. Controller observations copy cargo state;
+strict worker validation accepts only the public cargo summary. The fourth normal
+worker journey builds a real Supply Depot and unloads five credits of partial cargo
+using the accepted fixture rate and original 500-credit capacity. Actual Supply Truck
+rate activation remains a separate balance change. Debug scenario hashes are unchanged.
+
+
+SIM23 activates the accepted actual Supply Truck rate at five credits per second,
+retaining its 500-credit capacity, 1,300-credit price and 300-tick production time.
+Normal-start goldens are `8e54e5c2af9b33ed` initially and `4a6845966fc4bccd`
+at tick two. Authored compiler assertions keep that contract tied to the real unit.
+Debug scenario definition metadata now includes the rate; debug state hashes stay
+unchanged because normal harvesting is not registered in debug matches.
+
+
+SIM24 adds canonical weapon target/aim/reload/burst state and tick-scoped private
+shot intents. Normal goldens are `6e7492d37fc30b0f` initially and
+`1321c83b00ceb85c` at tick two. Targeting checks cover current sight, domains,
+inclusive ranges, priority/ties, turret/body aim, brownout, declared fire blockers,
+committed scatter RNG, bounded launch deferral, opaque handles and restored clocks.
+A normal harvester regression verifies explicit attack/harvest order replacement
+preserves cargo. Move and builder assignment also clear explicit attack orders.
+No impact, damage or public firing event is claimed by this targeting task.
+Debug state hashes remain unchanged.
+
+
+SIM25 adds completed-structure sale, atomic multi-Force receipt refunds and paid
+adjacent builder repair with carried work/credit fractions. Normal goldens are
+`546cd5a52356f5c8` initially and `c8652b8de2ae48f3` at tick two. Checks cover
+sale/queue overflow atomicity, kit-only fallback receipts, exact total repair cost,
+stop/restart fractions, funds/permissions, approach/death/order replacement and
+copied private repair status. The original harvesting, targeting and production
+interfaces remain intact. Missing authored repair metadata remains unavailable;
+actual Field Technician activation is a separate balance change. Debug hashes
+remain unchanged. Full save-file identity remains separate.

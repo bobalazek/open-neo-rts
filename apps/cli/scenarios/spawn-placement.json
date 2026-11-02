@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "simVersion": 14,
+  "simVersion": 25,
   "setup": {
     "seed": 42,
     "debug": true,
@@ -15,10 +15,13 @@
     "definitions": [
       {
         "id": "structure:eastern-collective/war-factory",
+        "visionSubcells": 6144,
+        "role": "production",
         "health": 2600,
         "speed": 0,
         "turnRate": 65536,
         "footprint": [3, 3],
+        "exits": [{ "side": "south", "cell": [1, 2] }],
         "power": -40
       },
       {
@@ -39,6 +42,9 @@
       },
       {
         "id": "unit:eastern-collective/collective-soldier",
+        "visionSubcells": 7168,
+        "pop": 1,
+        "role": "combat",
         "health": 100,
         "speed": 77,
         "turnRate": 65536,

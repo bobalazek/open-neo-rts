@@ -63,6 +63,72 @@ const entity = {
   power: { amount: -25, enabled: true, powered: false },
 };
 
+test("worker replies strictly validate private harvester cargo, status and unload work", () => {
+  const harvesting = { cargo: 10, capacity: 500, status: "mining", unloadTicks: 0 };
+  const packet = (value: unknown, mode = "controlled") =>
+    powerReply(undefined, [{ ...entity, power: undefined, harvesting: value }], mode);
+  expect(isWorkerReply(packet(harvesting))).toBe(true);
+  expect(isWorkerReply(packet({ ...harvesting, status: "bank_full", unloadTicks: 40 }))).toBe(true);
+  for (const bad of [
+    null,
+    {},
+    { ...harvesting, cargo: -1 },
+    { ...harvesting, cargo: 501 },
+    { ...harvesting, cargo: 0.5 },
+    { ...harvesting, capacity: 0 },
+    { ...harvesting, capacity: 0x80000000 },
+    { ...harvesting, unloadTicks: 41 },
+    { ...harvesting, unloadTicks: 0.5 },
+    { ...harvesting, status: "unknown" },
+    { ...harvesting, status: "bank_full" },
+    { ...harvesting, extra: 1 },
+    Object.assign(Object.create(harvesting), harvesting),
+  ])
+    expect(isWorkerReply(packet(bad))).toBe(false);
+  expect(isWorkerReply(packet(harvesting, "debug-no-fog"))).toBe(false);
+});
+
+test("worker replies accept only opaque attack target handles", () => {
+  expect(
+    isWorkerReply(powerReply(undefined, [{ ...entity, power: undefined, attackTarget: "e2" }])),
+  ).toBe(true);
+  for (const attackTarget of [2, "2", "g1", "e0", null, {}])
+    expect(
+      isWorkerReply(powerReply(undefined, [{ ...entity, power: undefined, attackTarget }])),
+    ).toBe(false);
+});
+
+test("worker replies validate extraction status and bounded finite or unlimited remaining deposits", () => {
+  const extraction = { kind: "materials", remaining: 4, status: "active" };
+  const packet = (value: unknown, mode = "controlled") =>
+    powerReply(undefined, [{ ...entity, power: undefined, extraction: value }], mode);
+  for (const valid of [
+    extraction,
+    { kind: "oil", remaining: null, status: "brownout" },
+    { kind: "materials", remaining: 0, status: "depleted" },
+    { kind: null, remaining: null, status: "invalid_node" },
+  ])
+    expect(isWorkerReply(packet(valid))).toBe(true);
+  for (const invalid of [
+    null,
+    {},
+    { ...extraction, remaining: -1 },
+    { ...extraction, remaining: 0.5 },
+    { ...extraction, remaining: 0x80000000 },
+    { ...extraction, remaining: Number.NaN },
+    { ...extraction, remaining: null },
+    { ...extraction, status: "unknown" },
+    { ...extraction, status: "depleted" },
+    { ...extraction, kind: "ore" },
+    { ...extraction, extra: 1 },
+    Object.assign(Object.create(extraction), extraction),
+    { ...extraction, ...JSON.parse('{"__proto__":1}') },
+    { kind: "oil", remaining: null, status: "depleted" },
+  ])
+    expect(isWorkerReply(packet(invalid))).toBe(false);
+  expect(isWorkerReply(packet(extraction, "debug-no-fog"))).toBe(false);
+});
+
 test("worker replies accept bounded power capacities and per-instance toggles", () => {
   expect(isWorkerReply(powerReply([power], [entity]))).toBe(true);
   expect(isWorkerReply(powerReply([]))).toBe(true);
@@ -180,4 +246,69 @@ test("worker replies validate real construction progress and builder work state"
       powerReply([power], [{ ...entity, constructionOrder: { site: 42, state: "working" } }]),
     ),
   ).toBe(false);
+});
+
+test("worker replies strictly validate private repair work, statuses and bounded prepayment", () => {
+  const order = { target: "e2", state: "working", workRemainder: 10_000 };
+  const repair = { creditCarry: 12, repairersWorking: 1 };
+  const packet = (repairOrder: unknown, progress: unknown = repair, mode = "controlled") =>
+    powerReply(undefined, [{ ...entity, power: undefined, repairOrder, repair: progress }], mode);
+  expect(isWorkerReply(packet(order))).toBe(true);
+  for (const bad of [
+    null,
+    {},
+    { ...order, target: 1 },
+    { ...order, state: ["working"] },
+    { ...order, state: "unknown" },
+    { ...order, workRemainder: 0.5 },
+    { ...order, workRemainder: 20_000 },
+    { ...order, extra: true },
+    Object.assign(Object.create(order), order),
+  ])
+    expect(isWorkerReply(packet(bad))).toBe(false);
+  for (const bad of [
+    null,
+    {},
+    { ...repair, creditCarry: -1 },
+    { ...repair, creditCarry: entity.maxHealth },
+    { ...repair, creditCarry: 0.5 },
+    { ...repair, repairersWorking: -1 },
+    { ...repair, repairersWorking: 0.5 },
+    { ...repair, extra: true },
+    Object.assign(Object.create(repair), repair),
+  ])
+    expect(isWorkerReply(packet(order, bad))).toBe(false);
+  expect(isWorkerReply(packet(order, repair, "debug-no-fog"))).toBe(false);
+});
+
+test("worker replies validate bounded private production queues, work and point rallies", () => {
+  const item = {
+    handle: "e2",
+    definition: "core.unit:eastern-collective/collective-soldier",
+    slot: 1,
+    state: "active",
+    completedTicks: 2,
+    remainder: 500,
+    totalTicks: 80,
+    gift: false,
+  };
+  const production = { slots: 2, queue: [item], rally: { x: 10000, y: 10000 } };
+  expect(isWorkerReply(powerReply([power], [{ ...entity, production }]))).toBe(true);
+  for (const malformed of [
+    { ...production, slots: 0 },
+    { ...production, slots: 6 },
+    { ...production, queue: [{ ...item, slot: 3 }] },
+    { ...production, queue: [{ ...item, state: ["active"] }] },
+    { ...production, queue: [{ ...item, completedTicks: 81 }] },
+    { ...production, queue: [{ ...item, remainder: 1000 }] },
+    { ...production, queue: [{ ...item, gift: 0 }] },
+    { ...production, queue: [item, item] },
+    {
+      ...production,
+      queue: Array.from({ length: 6 }, (_, i) => ({ ...item, handle: `e${i + 2}` })),
+    },
+    { ...production, queue: [{ ...item, unexpected: true }] },
+    { ...production, rally: { x: 1.5, y: 3 } },
+  ])
+    expect(isWorkerReply(powerReply([power], [{ ...entity, production: malformed }]))).toBe(false);
 });

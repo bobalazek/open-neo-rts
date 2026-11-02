@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "simVersion": 14,
+  "simVersion": 25,
   "setup": {
     "map": {
       "id": "map:fixture-terrain",
@@ -79,6 +79,9 @@
     "definitions": [
       {
         "id": "unit:eastern-collective/collective-soldier",
+        "visionSubcells": 7168,
+        "pop": 1,
+        "role": "combat",
         "health": 100,
         "speed": 77,
         "turnRate": 65536,
@@ -87,6 +90,9 @@
       },
       {
         "id": "unit:eastern-collective/dragon-tank",
+        "visionSubcells": 8192,
+        "pop": 3,
+        "role": "combat",
         "health": 900,
         "speed": 92,
         "turnRate": 65536,
@@ -95,6 +101,9 @@
       },
       {
         "id": "unit:eastern-collective/drone-hunter",
+        "visionSubcells": 8192,
+        "pop": 1,
+        "role": "combat",
         "health": 100,
         "speed": 72,
         "turnRate": 65536,
@@ -103,6 +112,9 @@
       },
       {
         "id": "unit:eastern-collective/field-technician",
+        "visionSubcells": 6144,
+        "pop": 1,
+        "role": "builder",
         "health": 100,
         "speed": 77,
         "turnRate": 65536,
@@ -111,6 +123,9 @@
       },
       {
         "id": "unit:eastern-collective/metamorphic-apc",
+        "visionSubcells": 7168,
+        "pop": 2,
+        "role": "transport",
         "health": 600,
         "speed": 133,
         "turnRate": 65536,
@@ -119,6 +134,9 @@
       },
       {
         "id": "unit:eastern-collective/rocket-trooper",
+        "visionSubcells": 7168,
+        "pop": 1,
+        "role": "combat",
         "health": 100,
         "speed": 67,
         "turnRate": 65536,
@@ -127,6 +145,11 @@
       },
       {
         "id": "unit:eastern-collective/supply-truck",
+        "harvestCapacity": 500,
+        "harvestAmountPerSecond": 5,
+        "visionSubcells": 6144,
+        "pop": 0,
+        "role": "harvester",
         "health": 900,
         "speed": 82,
         "turnRate": 65536,

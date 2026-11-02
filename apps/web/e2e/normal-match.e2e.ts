@@ -4,10 +4,16 @@ import { expect, test } from "@playwright/test";
 import faction from "../../../content/core/factions/eastern-collective/faction.json" with {
   type: "json",
 };
+import barracksBase from "../../../content/core/factions/eastern-collective/structures/barracks-complex/structure.json" with {
+  type: "json",
+};
 import headquarters from "../../../content/core/factions/eastern-collective/structures/command-center/structure.json" with {
   type: "json",
 };
 import reactor from "../../../content/core/factions/eastern-collective/structures/industrial-reactor/structure.json" with {
+  type: "json",
+};
+import depot from "../../../content/core/factions/eastern-collective/structures/supply-depot/structure.json" with {
   type: "json",
 };
 import soldier from "../../../content/core/factions/eastern-collective/units/collective-soldier/unit.json" with {
@@ -17,6 +23,9 @@ import builder from "../../../content/core/factions/eastern-collective/units/fie
   type: "json",
 };
 import truck from "../../../content/core/factions/eastern-collective/units/supply-truck/unit.json" with {
+  type: "json",
+};
+import extractorBase from "../../../content/core/neutral/structures/resource-extractor/structure.json" with {
   type: "json",
 };
 import type { OfflineState } from "../../../packages/client/src/worker";
@@ -32,17 +41,50 @@ import {
 import { flatMap } from "../../../packages/sim/src/testing/maps";
 
 // Minimal authored startup/build catalog; full gameplay compilation is validated separately.
-const definitions = [headquarters, soldier, builder, truck, reactor].map((raw) => ({
+// Accepted fixture balance keeps engine coverage independent of content activation.
+const extractor = {
+  ...extractorBase,
+  nodeKinds: ["materials", "oil"] as const,
+  cost: { credits: 800 },
+  buildTime: 20,
+  extraction: {
+    materials: { resource: "materials" as const, amountPerSecond: 1 },
+    oil: { resource: "credits" as const, amountPerSecond: 2 },
+  },
+};
+const barracks = {
+  ...barracksBase,
+  productionSlots: 2,
+  exits: [
+    { side: "south" as const, cell: [0, 1] as const },
+    { side: "south" as const, cell: [2, 1] as const },
+  ],
+};
+const definitions = [
+  headquarters,
+  soldier,
+  builder,
+  truck,
+  reactor,
+  extractor,
+  barracks,
+  depot,
+].map((raw) => ({
   ...toDefinition({ ...raw, id: `core.${raw.id}` }),
   kind: raw.id.startsWith("unit:") ? "unit" : "structure",
   role: raw.role,
   pop: "pop" in raw ? raw.pop : 0,
   tags: [],
-  construction: raw === reactor ? { cost: reactor.cost, buildTicks: reactor.buildTime * 20 } : null,
+  construction:
+    "cost" in raw && "buildTime" in raw ? { cost: raw.cost, buildTicks: raw.buildTime * 20 } : null,
   requires: [],
   producedBy: [],
-  produces: [],
-  builds: raw === builder ? [`core.${reactor.id}`] : [],
+  produces: raw === barracks ? [`core.${soldier.id}`] : [],
+  builds:
+    raw === builder
+      ? [`core.${reactor.id}`, `core.${extractor.id}`, `core.${barracks.id}`, `core.${depot.id}`]
+      : [],
+  ...(raw === barracks && { productionSlots: barracks.productionSlots, exits: barracks.exits }),
   spawnsWith: [],
   weapons: [],
   abilities: [],
@@ -57,6 +99,7 @@ const map = {
   ],
   resources: [
     { kind: "ore" as const, position: [16 * 1024, 16 * 1024] as const, amount: 1000, radius: 1024 },
+    { kind: "materials" as const, position: [20 * 1024, 8 * 1024] as const, amount: 3 },
   ],
 };
 const setup = createNormalMatchSetup({
@@ -87,7 +130,7 @@ const setup = createNormalMatchSetup({
   grants: [0, 1].map((force) => ({
     seat: force + 1,
     force,
-    scopes: ["unit.orders", "economy.build"],
+    scopes: ["unit.orders", "economy.build", "production.queue"],
     grantedAtTick: 0,
   })),
 });
@@ -300,4 +343,345 @@ test("normal worker starts the kit, constructs with builders and keeps debug gat
     createProjection(setup, 1, "controlled").snapshot(kernel),
   );
   expect(kernel.world.query(Template, OwnerForce)).toHaveLength(14);
+});
+
+test("normal worker builds an extractor and applies power and finite depletion", async ({
+  page,
+}) => {
+  await page.route("http://normal-match.test/**", (route) =>
+    route.fulfill({
+      contentType: route.request().url().endsWith("sim-worker.js")
+        ? "text/javascript"
+        : "text/html",
+      body: route.request().url().endsWith("sim-worker.js")
+        ? worker
+        : "<!doctype html><title>Extraction fixture</title>",
+    }),
+  );
+  await page.goto("http://normal-match.test/");
+  const actual = await page.evaluate(
+    async ({ client, setup }) => {
+      const url = URL.createObjectURL(new Blob([client], { type: "text/javascript" }));
+      const { createOfflineMatch } = (await import(
+        url
+      )) as typeof import("../../../packages/client/src/worker");
+      URL.revokeObjectURL(url);
+      let state: OfflineState | undefined;
+      const match = createOfflineMatch((next) => {
+        state = next;
+      });
+      const current = () =>
+        state?.snapshot.entities.find(
+          (entity) => entity.definition === "core.structure:neutral/resource-extractor",
+        );
+      const materials = () => state?.snapshot.banks?.[0]?.resources.materials;
+      try {
+        await match.init({ setup, seat: 1, mode: "controlled" });
+        const headquarters = state?.snapshot.entities.find((entity) => entity.power)?.handle;
+        const builders =
+          state?.snapshot.entities
+            .filter(
+              (entity) => entity.definition === "core.unit:eastern-collective/field-technician",
+            )
+            .map((entity) => entity.handle) ?? [];
+        const building = match.command("economy.build", {
+          force: 0,
+          definition: "core.structure:neutral/resource-extractor",
+          builders,
+          x: 19 * 1024,
+          y: 7 * 1024,
+          facing: 16384,
+        });
+        await match.step();
+        const placed = await building;
+        const constructing = current()?.extraction;
+        for (let ticks = 0; ticks < 800 && current()?.constructionSite; ticks++) await match.step();
+        const completed = current();
+        for (let ticks = 0; ticks < 20; ticks++) await match.step();
+        const fullRate = materials();
+        const off = match.command("economy.power", { entity: completed?.handle, enabled: 0 });
+        await match.step();
+        await off;
+        for (let ticks = 0; ticks < 20; ticks++) await match.step();
+        const disabled = { materials: materials(), extraction: current()?.extraction };
+        const shutdown = match.command("economy.power", { entity: headquarters, enabled: 0 });
+        await match.step();
+        await shutdown;
+        const on = match.command("economy.power", { entity: completed?.handle, enabled: 1 });
+        await match.step();
+        await on;
+        for (let ticks = 1; ticks < 40; ticks++) await match.step();
+        const brownout = { materials: materials(), extraction: current()?.extraction };
+        const restore = match.command("economy.power", { entity: headquarters, enabled: 1 });
+        await match.step();
+        await restore;
+        for (let ticks = 1; ticks < 20; ticks++) await match.step();
+        for (let ticks = 0; ticks < 40; ticks++) await match.step();
+        return {
+          placed,
+          constructing,
+          completed: !!completed && !completed.constructionSite,
+          fullRate,
+          disabled,
+          brownout,
+          finalMaterials: materials(),
+          finalExtraction: current()?.extraction,
+          finalCredits: state?.snapshot.banks?.[0]?.resources.credits,
+        };
+      } finally {
+        match.dispose();
+      }
+    },
+    { client, setup },
+  );
+  expect(actual.placed).toBe("accepted");
+  expect(actual.constructing).toEqual({ kind: "materials", remaining: 3, status: "constructing" });
+  expect(actual.completed).toBe(true);
+  expect(actual.fullRate).toBe(1);
+  expect(actual.disabled).toEqual({
+    materials: 1,
+    extraction: { kind: "materials", remaining: 2, status: "disabled" },
+  });
+  expect(actual.brownout).toEqual({
+    materials: 2,
+    extraction: { kind: "materials", remaining: 1, status: "brownout" },
+  });
+  expect(actual.finalMaterials).toBe(3);
+  expect(actual.finalExtraction).toEqual({ kind: "materials", remaining: 0, status: "depleted" });
+  expect(actual.finalCredits).toBe(4200);
+});
+
+test("normal worker pays active production slots, refunds cancellation and rallies a produced unit", async ({
+  page,
+}) => {
+  await page.route("http://normal-match.test/**", (route) =>
+    route.fulfill({
+      contentType: route.request().url().endsWith("sim-worker.js")
+        ? "text/javascript"
+        : "text/html",
+      body: route.request().url().endsWith("sim-worker.js")
+        ? worker
+        : "<!doctype html><title>Production fixture</title>",
+    }),
+  );
+  await page.goto("http://normal-match.test/");
+  const actual = await page.evaluate(
+    async ({ client, setup }) => {
+      const url = URL.createObjectURL(new Blob([client], { type: "text/javascript" }));
+      const { createOfflineMatch } = (await import(
+        url
+      )) as typeof import("../../../packages/client/src/worker");
+      URL.revokeObjectURL(url);
+      let state: OfflineState | undefined;
+      const match = createOfflineMatch((next) => {
+        state = next;
+      });
+      const current = () =>
+        state?.snapshot.entities.find(
+          (entity) => entity.definition === "core.structure:eastern-collective/barracks-complex",
+        );
+      const credits = () => state?.snapshot.banks?.[0]?.resources.credits;
+      try {
+        await match.init({ setup, seat: 1, mode: "controlled" });
+        const initialHandles = new Set(state?.snapshot.entities.map((entity) => entity.handle));
+        const builders =
+          state?.snapshot.entities
+            .filter(
+              (entity) => entity.definition === "core.unit:eastern-collective/field-technician",
+            )
+            .map((entity) => entity.handle) ?? [];
+        const building = match.command("economy.build", {
+          force: 0,
+          definition: "core.structure:eastern-collective/barracks-complex",
+          builders,
+          x: 12 * 1024,
+          y: 6 * 1024,
+          facing: 16384,
+        });
+        await match.step();
+        const built = await building;
+        for (let ticks = 0; ticks < 600 && (!current() || current()?.constructionSite); ticks++)
+          await match.step();
+        const producer = current()?.handle;
+        const rallying = match.command("production.rally", {
+          entity: producer,
+          x: 22 * 1024,
+          y: 10 * 1024,
+        });
+        const enqueuing = [0, 1, 2].map(() =>
+          match.command("production.enqueue", {
+            entity: producer,
+            definition: "core.unit:eastern-collective/collective-soldier",
+          }),
+        );
+        await match.step();
+        const rally = await rallying;
+        const enqueued = await Promise.all(enqueuing);
+        const started = current()?.production;
+        const paid = credits();
+        const queued = started?.queue.find((item) => item.slot === null)?.handle;
+        const removingQueued = match.command("production.cancel", { item: queued });
+        const disabling = match.command("economy.power", { entity: producer, enabled: 0 });
+        await match.step();
+        const queuedCanceled = await removingQueued;
+        await disabling;
+        const beforePause = current()?.production?.queue.map((item) => [
+          item.completedTicks,
+          item.remainder,
+        ]);
+        for (let ticks = 0; ticks < 10; ticks++) await match.step();
+        const afterPause = current()?.production?.queue.map((item) => [
+          item.completedTicks,
+          item.remainder,
+        ]);
+        const active = current()?.production?.queue[0]?.handle;
+        const canceling = match.command("production.cancel", { item: active });
+        await match.step();
+        const activeCanceled = await canceling;
+        const refunded = credits();
+        const enabling = match.command("economy.power", { entity: producer, enabled: 1 });
+        await match.step();
+        await enabling;
+        const newSoldier = () =>
+          state?.snapshot.entities.find(
+            (entity) =>
+              entity.definition === "core.unit:eastern-collective/collective-soldier" &&
+              !initialHandles.has(entity.handle),
+          );
+        for (let ticks = 0; ticks < 200 && !newSoldier(); ticks++) await match.step();
+        return {
+          built,
+          rally,
+          enqueued,
+          started,
+          paid,
+          queuedCanceled,
+          beforePause,
+          afterPause,
+          activeCanceled,
+          refunded,
+          produced: newSoldier(),
+          finalCredits: credits(),
+          finalQueue: current()?.production?.queue.length,
+          producer: current(),
+          requests: state?.snapshot.constructionRequests,
+        };
+      } finally {
+        match.dispose();
+      }
+    },
+    { client, setup },
+  );
+  expect(actual.built).toBe("accepted");
+  expect(actual.rally, JSON.stringify(actual)).toBe("accepted");
+  expect(actual.enqueued).toEqual(["accepted", "accepted", "accepted"]);
+  expect(actual.started?.slots).toBe(2);
+  expect(actual.started?.queue).toHaveLength(3);
+  expect(actual.started?.queue.filter((item) => item.slot !== null)).toHaveLength(2);
+  expect(actual.paid).toBe(4300);
+  expect(actual.queuedCanceled).toBe("accepted");
+  expect(actual.afterPause).toEqual(actual.beforePause);
+  expect(actual.activeCanceled).toBe("accepted");
+  expect(actual.refunded).toBe(4400);
+  expect(actual.produced?.order).toEqual({ type: "move", x: 22 * 1024, y: 10 * 1024 });
+  expect(actual.finalCredits).toBe(4400);
+  expect(actual.finalQueue).toBe(0);
+});
+
+test("normal worker mines partial cargo and unloads into the bank after builders finish a depot", async ({
+  page,
+}) => {
+  await page.route("http://normal-match.test/**", (route) =>
+    route.fulfill({
+      contentType: route.request().url().endsWith("sim-worker.js")
+        ? "text/javascript"
+        : "text/html",
+      body: route.request().url().endsWith("sim-worker.js")
+        ? worker
+        : "<!doctype html><title>Hauling fixture</title>",
+    }),
+  );
+  await page.goto("http://normal-match.test/");
+  const actual = await page.evaluate(
+    async ({ client, setup }) => {
+      const url = URL.createObjectURL(new Blob([client], { type: "text/javascript" }));
+      const { createOfflineMatch } = (await import(
+        url
+      )) as typeof import("../../../packages/client/src/worker");
+      URL.revokeObjectURL(url);
+      let state: OfflineState | undefined;
+      const match = createOfflineMatch((next) => {
+        state = next;
+      });
+      const cargo = () => state?.snapshot.entities.find((entity) => entity.harvesting)?.harvesting;
+      const credits = () => state?.snapshot.banks?.[0]?.resources.credits;
+      try {
+        await match.init({ setup, seat: 1, mode: "controlled" });
+        const builders =
+          state?.snapshot.entities
+            .filter(
+              (entity) => entity.definition === "core.unit:eastern-collective/field-technician",
+            )
+            .map((entity) => entity.handle) ?? [];
+        const building = match.command("economy.build", {
+          force: 0,
+          definition: "core.structure:eastern-collective/supply-depot",
+          builders,
+          x: 12 * 1024,
+          y: 6 * 1024,
+          facing: 16384,
+        });
+        await match.step();
+        const result = await building;
+        const paid = credits();
+        let loaded = 0;
+        for (let tick = 0; tick < 1600 && credits() === paid; tick++) {
+          await match.step();
+          loaded = Math.max(loaded, cargo()?.cargo ?? 0);
+        }
+        return {
+          result,
+          paid,
+          finalCredits: credits(),
+          loaded,
+          cargo: cargo(),
+          completed: state?.snapshot.entities.some(
+            (entity) =>
+              entity.definition === "core.structure:eastern-collective/supply-depot" &&
+              !entity.constructionSite,
+          ),
+        };
+      } finally {
+        match.dispose();
+      }
+    },
+    {
+      client,
+      setup: {
+        ...setup,
+        definitions: setup.definitions.map((definition) =>
+          definition.role === "harvester"
+            ? { ...definition, harvestAmountPerSecond: 5 }
+            : definition,
+        ),
+        map: {
+          ...setup.map,
+          resources: [
+            {
+              kind: "ore" as const,
+              position: [16 * 1024, 16 * 1024] as const,
+              amount: 5,
+              radius: 0,
+            },
+          ],
+        },
+      },
+    },
+  );
+  expect(actual.result).toBe("accepted");
+  expect(actual.completed, JSON.stringify(actual)).toBe(true);
+  expect(actual.loaded).toBe(5);
+  expect(actual.cargo?.capacity).toBe(500);
+  expect(actual.cargo?.cargo).toBe(0);
+  expect(actual.finalCredits).toBe((actual.paid ?? 0) + 5);
 });

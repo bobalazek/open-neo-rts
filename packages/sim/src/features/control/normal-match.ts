@@ -15,8 +15,9 @@ import {
 import { type Grant, hasGrant } from "../../commands";
 import type { Kernel } from "../../kernel";
 import type { MatchSetup } from "../../match";
-import { resourceOccupies } from "../../match-map";
+import { compileOreCells } from "../../match-map";
 import { strictObject } from "../../snapshots/schema";
+import { KitStructure } from "../construction/repair";
 import { type Definition, type GameplayCatalog, spawnEntity } from "../entities";
 import { checkSpawnPlacement } from "../entities/placement";
 import {
@@ -25,11 +26,13 @@ import {
   type NavigationObject,
 } from "../movement/navigation";
 import { labelReachability } from "../movement/reachability";
+import { FOG_MODES, type FogMode } from "../vision";
 
 export interface NormalMatchSettings {
   readonly startingCredits: number;
   readonly popCap: number;
   readonly structureCap: number;
+  readonly fog?: FogMode;
 }
 
 export interface NormalMatchSetup {
@@ -75,9 +78,10 @@ export interface NormalMatchOptions {
 
 const required = <T>(value: T | undefined): T =>
   value === undefined ? refuse("incomplete normal-match setup") : value;
-const setting = (id: keyof NormalMatchSettings) =>
+const setting = (id: "startingCredits" | "popCap" | "structureCap") =>
   required(MATCH_SETTINGS.find((entry) => entry.id === id));
-const settingSchema = (id: keyof NormalMatchSettings) => int(setting(id).min, setting(id).max);
+const settingSchema = (id: "startingCredits" | "popCap" | "structureCap") =>
+  int(setting(id).min, setting(id).max);
 const index = () => int(0, 0x7fffffff);
 const scopes = [
   "unit.orders",
@@ -118,6 +122,7 @@ export const normalMatchSchema = strictObject({
     startingCredits: settingSchema("startingCredits"),
     popCap: settingSchema("popCap"),
     structureCap: settingSchema("structureCap"),
+    fog: opt(oneOf(FOG_MODES)),
   }),
   forces: arr(
     strictObject({
@@ -155,32 +160,55 @@ export function createNormalMatchSetup(options: NormalMatchOptions): MatchSetup 
   const { catalog } = options;
   if (
     Object.keys(options.settings ?? {}).some(
-      (id) => !["startingCredits", "popCap", "structureCap"].includes(id),
+      (id) => !["startingCredits", "popCap", "structureCap", "fog"].includes(id),
     )
   )
     refuse("unsupported starting setting");
-  const settings = Object.fromEntries(
-    (["startingCredits", "popCap", "structureCap"] as const).map((id) => [
-      id,
-      options.settings?.[id] === undefined ? setting(id).default : options.settings[id],
-    ]),
-  ) as unknown as NormalMatchSettings;
+  const settings = {
+    ...Object.fromEntries(
+      (["startingCredits", "popCap", "structureCap"] as const).map((id) => [
+        id,
+        options.settings?.[id] === undefined ? setting(id).default : options.settings[id],
+      ]),
+    ),
+    fog: options.settings?.fog ?? "standard",
+  } as unknown as NormalMatchSettings;
   const definitions: Definition[] = catalog.definitions.map((def) => ({
     id: def.id,
     health: def.health,
     speed: def.speed,
     turnRate: def.turnRate,
+    ...(def.visionSubcells !== undefined && { visionSubcells: def.visionSubcells }),
     ...(def.power !== undefined && { power: def.power }),
     ...(def.role !== undefined && { role: def.role }),
+    ...(def.tags.length && { tags: def.tags }),
+    ...(def.repair && { repair: def.repair }),
+    ...(def.harvestCapacity !== undefined && { harvestCapacity: def.harvestCapacity }),
+    ...(def.harvestAmountPerSecond !== undefined && {
+      harvestAmountPerSecond: def.harvestAmountPerSecond,
+    }),
+    ...(def.dock !== undefined && { dock: def.dock }),
+    ...(def.armor !== undefined && { armor: def.armor }),
+    ...(def.resistPerMille && { resistPerMille: def.resistPerMille }),
+    ...(def.weapons.length && { weapons: def.weapons }),
+    ...(def.turretTurnAnglePerTick !== undefined && {
+      turretTurnAnglePerTick: def.turretTurnAnglePerTick,
+    }),
     ...(def.construction && { construction: def.construction }),
     ...(def.requires.length && { requires: def.requires }),
     ...(def.role === "builder" && { builds: def.builds }),
+    ...(def.produces.length && { produces: def.produces }),
+    ...(def.spawnsWith.length && { spawnsWith: def.spawnsWith }),
+    ...(def.pop !== undefined && { pop: def.pop }),
+    ...(def.productionSlots !== undefined && { productionSlots: def.productionSlots }),
+    ...(def.exits && { exits: def.exits }),
     ...(def.domain !== undefined && { domain: def.domain }),
     ...(def.radiusSubcells !== undefined && { radiusSubcells: def.radiusSubcells }),
     ...(def.domains && { domains: def.domains }),
     ...(def.footprint && { footprint: def.footprint }),
     ...(def.cells && { cells: def.cells }),
     ...(def.nodeKinds && { nodeKinds: def.nodeKinds }),
+    ...(def.extraction && { extraction: def.extraction }),
     ...(def.blocks !== undefined && { blocks: def.blocks }),
   }));
   const forces = options.forces.map((force) => {
@@ -331,6 +359,7 @@ export function copyNormalMatchSetup(setup: MatchSetup): MatchSetup {
         startingCredits: normal.settings.startingCredits,
         popCap: normal.settings.popCap,
         structureCap: normal.settings.structureCap,
+        fog: normal.settings.fog ?? "standard",
       }),
       forces: Object.freeze(
         [...normal.forces]
@@ -395,6 +424,8 @@ export function initializeNormalMatch(kernel: Kernel, setup: MatchSetup): void {
   const normal = setup.normal;
   const map = kernel.map;
   if (!normal || !map) return;
+  kernel.world.register(KitStructure);
+  const ore = compileOreCells(map);
   const staticObjects: NavigationObject[] = [];
   const placed: { x: number; y: number; radius: number }[] = [];
   const bases = new Map<number, { x: number; y: number; width: number; depth: number }>();
@@ -413,7 +444,8 @@ export function initializeNormalMatch(kernel: Kernel, setup: MatchSetup): void {
     const payload = { definition: id, force: force.index, x, y, facing };
     if (!checkSpawnPlacement(kernel, setup.definitions, payload).ok)
       refuse(`headquarters does not fit spawn ${spawn.id}`);
-    spawnEntity(kernel, index, def, payload);
+    const entity = spawnEntity(kernel, index, def, payload);
+    kernel.world.add(entity, KitStructure);
     staticObjects.push({ definition: id, position: [x, y], rotation, owner: spawn.id });
     bases.set(force.index, { x: Math.floor(x / 1024), y: Math.floor(y / 1024), width, depth });
   }
@@ -478,19 +510,7 @@ export function initializeNormalMatch(kernel: Kernel, setup: MatchSetup): void {
       profile.component = component;
       if (
         unit.role === "harvester" &&
-        !(map.resources ?? []).some(
-          (resource) =>
-            resource.kind === "ore" &&
-            labels.some(
-              (label, cell) =>
-                label === component &&
-                resourceOccupies(
-                  resource,
-                  cell % map.terrain.width,
-                  Math.floor(cell / map.terrain.width),
-                ),
-            ),
-        )
+        !ore.some(({ cell, cap }) => cap > 0 && labels[cell] === component)
       )
         refuse(`starting harvester at ${spawn.id} cannot reach ore`);
       for (let count = 0; count < unit.count; count++) {

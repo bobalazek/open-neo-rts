@@ -1,6 +1,11 @@
 import type { Issue } from "@open-neo-rts/content";
 import type { Grant } from "./commands";
-import { constructionFeature, constructionWorkFeature } from "./features/construction";
+import { combatFeature } from "./features/combat";
+import {
+  constructionFeature,
+  constructionWorkFeature,
+  structureRepairFeature,
+} from "./features/construction";
 import {
   checkNormalMatchSetup,
   copyNormalMatchSetup,
@@ -8,17 +13,27 @@ import {
   type NormalMatchSetup,
   normalMatchIdentity,
 } from "./features/control/normal-match";
-import { initializeForceBanks, initializeForcePower } from "./features/economy";
+import {
+  initializeExtraction,
+  initializeForceBanks,
+  initializeForcePower,
+  initializeHarvesting,
+  initializeOre,
+} from "./features/economy";
 import {
   checkDefinitions,
   type Definition,
   definitionSchema,
   entitiesFeature,
 } from "./features/entities";
+import { copyWeapons } from "./features/entities/weapons";
 import { movementFeature } from "./features/movement";
 import { TerrainMovement } from "./features/movement/terrain-movement";
+import { productionFeature } from "./features/production";
+import { initializeVisibilityMemory, initializeVision } from "./features/vision";
 import { createKernel, type Kernel, register } from "./kernel";
 import { checkMatchMap, type MatchMap, matchMapSchema } from "./match-map";
+import { initializeObservations } from "./projection/observations";
 
 export {
   type MatchMap,
@@ -28,7 +43,7 @@ export {
 } from "./match-map";
 
 /** Bump whenever simulation outcomes change. */
-export const SIM_VERSION = 14;
+export const SIM_VERSION = 25;
 
 /** Map-aware setup; definitions are an ordered table addressed by their unique IDs. */
 export interface MatchSetup {
@@ -62,14 +77,52 @@ export function createMatch(setup: MatchSetup): Kernel {
   const definitions = setup.definitions.map((definition) =>
     Object.freeze({
       ...definition,
+      ...(definition.weapons && { weapons: copyWeapons(definition.weapons) }),
+      ...(definition.resistPerMille && {
+        resistPerMille: Object.freeze({ ...definition.resistPerMille }),
+      }),
       ...(definition.footprint && {
         footprint: Object.freeze([...definition.footprint]) as readonly [number, number],
       }),
       ...(definition.cells && { cells: Object.freeze([...definition.cells]) }),
       ...(definition.nodeKinds && { nodeKinds: Object.freeze([...definition.nodeKinds]) }),
+      ...(definition.extraction && {
+        extraction: Object.freeze(
+          Object.fromEntries(
+            Object.entries(definition.extraction).map(([kind, output]) => [
+              kind,
+              Object.freeze({ ...output }),
+            ]),
+          ),
+        ),
+      }),
       ...(definition.domains && { domains: Object.freeze([...definition.domains]) }),
       ...(definition.requires && { requires: Object.freeze([...definition.requires]) }),
       ...(definition.builds && { builds: Object.freeze([...definition.builds]) }),
+      ...(definition.tags && { tags: Object.freeze([...definition.tags]) }),
+      ...(definition.repair && {
+        repair: Object.freeze({
+          ...definition.repair,
+          targets: Object.freeze({
+            ...definition.repair.targets,
+            families: Object.freeze([...definition.repair.targets.families]),
+            roles: Object.freeze([...definition.repair.targets.roles]),
+            tags: Object.freeze([...definition.repair.targets.tags]),
+          }),
+        }),
+      }),
+      ...(definition.produces && { produces: Object.freeze([...definition.produces]) }),
+      ...(definition.spawnsWith && { spawnsWith: Object.freeze([...definition.spawnsWith]) }),
+      ...(definition.exits && {
+        exits: Object.freeze(
+          definition.exits.map((exit) =>
+            Object.freeze({
+              side: exit.side,
+              cell: Object.freeze([...exit.cell]) as readonly [number, number],
+            }),
+          ),
+        ),
+      }),
       ...(definition.construction && {
         construction: Object.freeze({
           cost: Object.freeze({ ...definition.construction.cost }),
@@ -94,7 +147,16 @@ export function createMatch(setup: MatchSetup): Kernel {
   if (setup.normal) initializeForcePower(kernel, setup.forces, setup.grants);
   initializeNormalMatch(kernel, { ...setup, definitions });
   if (setup.normal) initializeForceBanks(kernel, setup.normal.forces, setup.grants);
+  if (setup.normal) initializeExtraction(kernel, definitions);
+  if (setup.normal) initializeOre(kernel);
   if (setup.normal) register(kernel, constructionFeature({ ...setup, definitions }));
   if (setup.normal) register(kernel, constructionWorkFeature({ ...setup, definitions }));
+  if (setup.normal) register(kernel, structureRepairFeature({ ...setup, definitions }));
+  if (setup.normal) register(kernel, productionFeature({ ...setup, definitions }));
+  if (setup.normal) initializeHarvesting(kernel, { definitions, grants: setup.grants });
+  if (setup.normal) initializeVision(kernel, { ...setup, definitions });
+  if (setup.normal) initializeVisibilityMemory(kernel, { ...setup, definitions });
+  if (setup.normal) register(kernel, combatFeature({ ...setup, definitions }));
+  initializeObservations(kernel, { ...setup, definitions });
   return kernel;
 }
