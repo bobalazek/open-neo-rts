@@ -86,6 +86,87 @@ function pack(
 const unitId = (name: string) => `core.unit:eastern-collective/${name}`;
 const structureId = (name: string) => `core.structure:eastern-collective/${name}`;
 
+test("authored deployed passenger fire compiles as a bounded transport capability", () => {
+  const edited = roster.map((definition) =>
+    definition === apc
+      ? { ...apc, transport: { ...apc.transport, fireWhileDeployed: true } }
+      : definition,
+  );
+  const resolved = resolvePacks([pack("core", edited)], "0.1.0");
+  const before = JSON.stringify([...resolved.definitions]);
+  const unit = compileGameplayCatalog(resolved).definitions.find(
+    (definition) => definition.id === unitId("metamorphic-apc"),
+  );
+  expect(unit).toMatchObject({
+    transportSlots: 5,
+    transportFireWhileDeployed: true,
+    deployMode: { id: "bunker-mode", armorPerMille: 1500 },
+  });
+  expect(JSON.stringify([...resolved.definitions])).toBe(before);
+  expect(
+    compileGameplayCatalog(resolvePacks([pack()], "0.1.0")).definitions.find(
+      (definition) => definition.id === unitId("metamorphic-apc"),
+    )?.transportFireWhileDeployed,
+  ).toBeUndefined();
+  expect(() =>
+    compileGameplayCatalog(
+      resolvePacks(
+        [pack("core", [factory, { ...apc, transport: { slots: 5, fireWhileDeployed: "yes" } }])],
+        "0.1.0",
+      ),
+    ),
+  ).toThrow();
+  for (const raw of [
+    { ...apc, abilities: [], transport: { slots: 5, fireWhileDeployed: true } },
+    {
+      ...apc,
+      movement: { ...apc.movement, domain: "naval" },
+      transport: { slots: 5, fireWhileDeployed: true },
+    },
+  ])
+    expect(() =>
+      compileGameplayCatalog(resolvePacks([pack("core", [factory, raw])], "0.1.0")),
+    ).toThrow("deployed passenger fire requires a ground transport with a deploy mode");
+});
+
+test("self-deploy effects compile without changing the authored ability or base weapon", () => {
+  const ability = {
+    ...tank.abilities[0],
+    effects: [
+      { type: "modifyStat", stat: "range", amount: 3 },
+      { type: "modifyStat", stat: "damage", percent: 125 },
+      { type: "modifyStat", stat: "mobile", percent: 0 },
+    ],
+  };
+  const compile = (effects = ability.effects) =>
+    compileGameplayCatalog(
+      resolvePacks(
+        [pack("core", [factory, { ...tank, abilities: [{ ...ability, effects }] }])],
+        "0.1.0",
+      ),
+    ).definitions.find((definition) => definition.id === unitId("dragon-tank"));
+  const before = JSON.stringify(ability);
+  const definition = compile();
+  expect(definition?.deployMode).toEqual({
+    id: "siege-mode",
+    cooldownTicks: 60,
+    damagePerMille: 1250,
+    armorPerMille: 1000,
+    rangePerMille: 1000,
+    rangeBonusSubcells: 3072,
+    cost: {},
+  });
+  expect(definition?.abilities[0]?.name).toBe(ability.name);
+  expect(definition?.weapons[0]?.rangeSubcells).toEqual([0, 7168]);
+  expect(JSON.stringify(ability)).toBe(before);
+  expect(() =>
+    compile([...ability.effects, { type: "modifyStat", stat: "speed", percent: 50 }]),
+  ).toThrow();
+  expect(() =>
+    compile([...ability.effects, { type: "modifyStat", stat: "damage", percent: 150 }]),
+  ).toThrow();
+});
+
 test("authored paid builder repair compiles into bounded integer match metadata without activating roster defaults", () => {
   const repair = {
     targets: { structures: true, roles: ["power"], tags: ["power"] },
@@ -184,7 +265,11 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
       {
         id: "siege-mode",
         cooldownTicks: 60,
-        effects: [{ type: "modifyStat", stat: "range", perMille: 1500 }],
+        effects: [
+          { type: "modifyStat", stat: "range", amount: { value: 3072, unit: "subcells" } },
+          { type: "modifyStat", stat: "damage", perMille: 1250 },
+          { type: "modifyStat", stat: "mobile", perMille: 0 },
+        ],
       },
     ],
   });
@@ -255,6 +340,17 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
     interceptable: true,
   });
   expect(definitions.get(unitId("metamorphic-apc"))?.transportSlots).toBe(5);
+  expect(dragon?.deployMode).toMatchObject({
+    id: "siege-mode",
+    cooldownTicks: 60,
+    rangeBonusSubcells: 3072,
+    damagePerMille: 1250,
+  });
+  expect(definitions.get(unitId("metamorphic-apc"))?.deployMode).toMatchObject({
+    id: "bunker-mode",
+    cooldownTicks: 60,
+    armorPerMille: 1500,
+  });
   expect(definitions.get(unitId("supply-truck"))?.harvestCapacity).toBe(500);
   // Compilation does not settle whether a ground-only weapon may attack structures.
   expect(definitions.get(unitId("collective-soldier"))?.weapons[0]?.targets).toEqual(["ground"]);

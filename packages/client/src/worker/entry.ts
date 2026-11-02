@@ -3,6 +3,7 @@ import {
   type Command,
   checkpointHash,
   createMatch,
+  createMatchRecord,
   createProjection,
   type DebugSpawn,
   debugSpawnPlacement,
@@ -16,7 +17,7 @@ import {
   validateCommands,
 } from "@open-neo-rts/sim";
 import { createDebugDiagnostics, isOverlayOptions } from "./diagnostics";
-import { isRecord, type WorkerReply } from "./protocol";
+import { DEBUG_GAME_SPEEDS, isRecord, NORMAL_GAME_SPEEDS, type WorkerReply } from "./protocol";
 
 const port = globalThis as unknown as {
   onmessage: (event: MessageEvent<unknown>) => void;
@@ -157,7 +158,18 @@ port.onmessage = ({ data }) => {
         if (isRecord(payload)) {
           payload = { ...payload };
           const fields = payload as Record<string, unknown>;
-          if (
+          if (type === "unit.load" || type === "unit.unload") {
+            if (Array.isArray(fields.entities))
+              fields.entities = fields.entities.map(
+                (handle) => projection.resolve(handle, "unit.orders") ?? -1,
+              );
+            fields.entity = projection.resolve(fields.entity, "unit.orders") ?? -1;
+          } else if (type === "unit.deploy") {
+            if (Array.isArray(fields.entities))
+              fields.entities = fields.entities.map(
+                (handle) => projection.resolve(handle, "unit.abilities") ?? -1,
+              );
+          } else if (
             type === "unit.move" ||
             type === "unit.attackMove" ||
             type === "unit.stop" ||
@@ -223,7 +235,12 @@ port.onmessage = ({ data }) => {
         tick();
         break;
       case "speed":
-        if (typeof data.speed !== "number" || ![0.25, 0.5, 1, 2, 4, 8].includes(data.speed))
+        if (
+          typeof data.speed !== "number" ||
+          !(setup.normal ? NORMAL_GAME_SPEEDS : DEBUG_GAME_SPEEDS).some(
+            (speed) => speed === data.speed,
+          )
+        )
           throw new Error("Invalid speed");
         speed = data.speed;
         schedule();
@@ -247,6 +264,9 @@ port.onmessage = ({ data }) => {
         );
         return;
       }
+      case "export-match-record":
+        publish(id, createMatchRecord(kernel, setup));
+        return;
       default:
         throw new Error("Unknown worker request");
     }

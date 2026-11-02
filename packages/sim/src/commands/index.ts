@@ -53,6 +53,8 @@ export interface ConstructionBuild extends DebugSpawn {
 }
 
 export interface Payloads {
+  "unit.load": { entities: number[]; entity: number };
+  "unit.unload": { entity: number };
   "match.surrender": { force: number };
   "economy.sell": { entity: number };
   "economy.repair": { entity: number; builders: number[] };
@@ -71,6 +73,7 @@ export interface Payloads {
   "unit.move": UnitMove;
   "unit.attackMove": UnitMove;
   "unit.stop": UnitStop;
+  "unit.deploy": UnitStop;
   "economy.power": { entity: number; enabled: number };
 }
 
@@ -93,6 +96,9 @@ export type Command = {
 
 /** Every way a command is refused, with its reason. Clients get the code in their ack. */
 export const REJECTIONS = {
+  transport_full: "The transport's cargo and boarding reservations fill its capacity.",
+  cooldown: "This ability is still cooling down.",
+  immobile: "Pack up this deployed unit before moving it.",
   match_ended: "The match has ended; gameplay commands are no longer accepted.",
   queue_full: "This producer already has five player items, including active items.",
   insufficient_funds: "The Force cannot afford the full authored cost.",
@@ -122,6 +128,8 @@ const POSITION: Field = [0, MAP_SUBCELLS - 1];
 const SPAWNABLE = /^([a-z0-9-]+\.)?(unit|structure|prop):[a-z0-9-]+(\/[a-z0-9-]+)?$/;
 
 const PAYLOAD_FIELDS: { [T in CommandType]: { [K in keyof Payloads[T]]: Field } } = {
+  "unit.load": { entities: IDS, entity: ID },
+  "unit.unload": { entity: ID },
   "match.surrender": { force: ID },
   "economy.sell": { entity: ID },
   "economy.repair": { entity: ID, builders: IDS },
@@ -156,6 +164,7 @@ const PAYLOAD_FIELDS: { [T in CommandType]: { [K in keyof Payloads[T]]: Field } 
   "unit.move": { entities: IDS, x: POSITION, y: POSITION },
   "unit.attackMove": { entities: IDS, x: POSITION, y: POSITION },
   "unit.stop": { entities: IDS },
+  "unit.deploy": { entities: IDS },
   "economy.power": { entity: ID, enabled: [0, 1] },
 };
 

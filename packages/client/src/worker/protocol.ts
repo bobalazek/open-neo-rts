@@ -3,6 +3,7 @@ import type {
   DebugOverlayData,
   DebugOverlayOptions,
   DebugSpawn,
+  MatchRecord,
   MatchSetup,
   ProjectionMode,
   Scenario,
@@ -16,8 +17,12 @@ import {
   HARVEST_STATUSES,
   MAX_COMBAT_EVENTS,
   PRODUCTION_STATUSES,
+  SIM_VERSION,
   STAT_COUNTERS,
 } from "@open-neo-rts/sim";
+
+export const NORMAL_GAME_SPEEDS = [0.75, 1, 1.5, 2] as const;
+export const DEBUG_GAME_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
 export interface PlacementDiagnostic extends SpawnPlacement {
   /** Tick evaluated by the authoritative checker. */
@@ -116,6 +121,20 @@ export function isDebugSessionExport(value: unknown): value is DebugSessionExpor
     Array.isArray(value.scenario.commands)
   );
 }
+/** Full scenario validation stays in the host/export parser, not in the rendering thread. */
+export function isMatchRecord(value: unknown): value is MatchRecord {
+  return (
+    isRecord(value) &&
+    value.format === 1 &&
+    Object.keys(value).length === 4 &&
+    isDebugSessionExport(value) &&
+    value.tick > 0 &&
+    value.tick <= 0x80000000 &&
+    isRecord(value.scenario.setup.normal) &&
+    value.scenario.setup.debug === false &&
+    value.scenario.simVersion === SIM_VERSION
+  );
+}
 export type WorkerRequest =
   | { type: "init"; options: OfflineSetup }
   | { type: "command"; command: { type: string; payload: unknown } }
@@ -123,7 +142,7 @@ export type WorkerRequest =
   | { type: "speed"; speed: number }
   | { type: "placement"; spawn: DebugSpawn }
   | { type: "overlays"; options: DebugOverlayOptions }
-  | { type: "step" | "export" | "export-session" };
+  | { type: "step" | "export" | "export-session" | "export-match-record" };
 
 export interface WorkerReply {
   id: number;
@@ -478,7 +497,7 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
     !isRecord(state) ||
     typeof state.paused !== "boolean" ||
     typeof state.speed !== "number" ||
-    ![0.25, 0.5, 1, 2, 4, 8].includes(state.speed)
+    ![...NORMAL_GAME_SPEEDS, ...DEBUG_GAME_SPEEDS].some((speed) => speed === state.speed)
   )
     return false;
   if (state.overlays !== undefined && !isOverlayData(state.overlays)) return false;
@@ -730,6 +749,8 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
             "attackTarget",
             "repair",
             "repairOrder",
+            "deploy",
+            "cargo",
           ].includes(key),
       ) ||
       !bounded(entity.force) ||
@@ -740,6 +761,48 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
     )
       return false;
     if (entity.constructionSite !== undefined && entity.constructionSite !== true) return false;
+    if (entity.cargo !== undefined) {
+      const cargo = entity.cargo;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(cargo) ||
+        !exact(cargo, ["capacity", "firing", "boarding", "passengers"]) ||
+        typeof cargo.firing !== "boolean" ||
+        !bounded(cargo.capacity, 50) ||
+        Number(cargo.capacity) < 1 ||
+        !bounded(cargo.boarding, 50) ||
+        !Array.isArray(cargo.passengers) ||
+        cargo.passengers.length + Number(cargo.boarding) > Number(cargo.capacity) ||
+        ![...cargo.passengers].every(
+          (passenger: unknown) =>
+            isRecord(passenger) &&
+            exact(passenger, ["definition", "health", "maxHealth"]) &&
+            typeof passenger.definition === "string" &&
+            /^([a-z0-9-]+\.)?unit:[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(passenger.definition) &&
+            bounded(passenger.health, 0xffffffff) &&
+            Number(passenger.health) > 0 &&
+            bounded(passenger.maxHealth) &&
+            Number(passenger.maxHealth) > 0,
+        )
+      )
+        return false;
+    }
+    if (entity.deploy !== undefined) {
+      const deploy = entity.deploy;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(deploy) ||
+        !exact(
+          deploy,
+          deploy.readyAt === undefined ? ["id", "active"] : ["id", "active", "readyAt"],
+        ) ||
+        typeof deploy.id !== "string" ||
+        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(deploy.id) ||
+        typeof deploy.active !== "boolean" ||
+        (deploy.readyAt !== undefined && !bounded(deploy.readyAt, 0xffffffff))
+      )
+        return false;
+    }
     if (
       entity.harvesting !== undefined &&
       (snapshot.mode !== "controlled" || !isHarvestSnapshot(entity.harvesting))

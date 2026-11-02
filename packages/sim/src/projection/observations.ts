@@ -23,6 +23,13 @@ function copy(snapshot: SeatSnapshot): SeatSnapshot {
     }),
     entities: snapshot.entities.map((entity) => ({
       ...entity,
+      ...(entity.cargo && {
+        cargo: {
+          ...entity.cargo,
+          passengers: entity.cargo.passengers.map((passenger) => ({ ...passenger })),
+        },
+      }),
+      ...(entity.deploy && { deploy: { ...entity.deploy } }),
       order: entity.order && { ...entity.order },
       ...(entity.power && { power: { ...entity.power } }),
       ...(entity.extraction && { extraction: { ...entity.extraction } }),
@@ -64,13 +71,22 @@ function controllerPayload(
   const payload = { ...command.payload } as Record<string, unknown>;
   if ("entities" in payload && Array.isArray(payload.entities))
     payload.entities = payload.entities.map(
-      (handle) => projection.resolve(handle, "unit.orders") ?? -1,
+      (handle) =>
+        projection.resolve(
+          handle,
+          command.type === "unit.deploy" ? "unit.abilities" : "unit.orders",
+        ) ?? -1,
     );
   if ("builders" in payload && Array.isArray(payload.builders))
     payload.builders = payload.builders.map(
       (handle) => projection.resolve(handle, "economy.build") ?? -1,
     );
-  if ("entity" in payload) payload.entity = projection.resolve(payload.entity) ?? -1;
+  if ("entity" in payload)
+    payload.entity =
+      projection.resolve(
+        payload.entity,
+        command.type === "unit.load" || command.type === "unit.unload" ? "unit.orders" : undefined,
+      ) ?? -1;
   if ("item" in payload) payload.item = projection.resolve(payload.item, "production.queue") ?? -1;
   return payload;
 }

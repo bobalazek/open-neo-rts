@@ -40,6 +40,13 @@ export type { DebugOverlayData, DebugOverlayOptions } from "./debug";
 
 export type ProjectionMode = "controlled" | "debug-no-fog";
 export interface PresentedEntity {
+  cargo?: {
+    capacity: number;
+    firing: boolean;
+    boarding: number;
+    passengers: { definition: string; health: number; maxHealth: number }[];
+  };
+  deploy?: { id: string; active: boolean; readyAt?: number };
   handle: string;
   definition: string;
   force: number;
@@ -217,7 +224,17 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           setup.normal && controlled && world.has(id, AttackOrder)
             ? world.get(id, AttackOrder, "target")
             : 0;
+        const deployment = kernel.unitModes?.snapshot(id);
         entities.push({
+          ...(controlled &&
+            kernel.transport?.snapshot(id) && { cargo: kernel.transport.snapshot(id) }),
+          ...(deployment && {
+            deploy: {
+              id: deployment.id,
+              active: deployment.active,
+              ...(permits(force, "unit.abilities") && { readyAt: deployment.readyAt }),
+            },
+          }),
           handle,
           definition: definition.id,
           force,
@@ -476,6 +493,7 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
       if (scope && !permits(scope)) return undefined;
       if (request) return permits("economy.build") ? id : undefined;
       if (item) return permits("production.queue") ? id : undefined;
+      if (!world.has(id, Transform)) return undefined;
       return current.visibility
         ? current.visibility.canSeeEntity(seat, id)
           ? id
