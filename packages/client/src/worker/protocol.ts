@@ -1,4 +1,4 @@
-import { WATER_PASSABLE } from "@open-neo-rts/content";
+import { RESOURCES, WATER_PASSABLE } from "@open-neo-rts/content";
 import type {
   DebugOverlayData,
   DebugOverlayOptions,
@@ -9,6 +9,7 @@ import type {
   SeatSnapshot,
   SpawnPlacement,
 } from "@open-neo-rts/sim";
+import { CONSTRUCTION_REFUSALS } from "@open-neo-rts/sim";
 
 export interface PlacementDiagnostic extends SpawnPlacement {
   /** Tick evaluated by the authoritative checker. */
@@ -134,6 +135,81 @@ const point = (value: unknown) =>
   isRecord(value) &&
   [value.x, value.y].every((n) => Number.isInteger(n) && Number(n) >= 0 && Number(n) < 524288);
 
+const stocks: readonly string[] = RESOURCES.filter((resource) => resource.kind === "stock").map(
+  (resource) => resource.id,
+);
+function isBankSnapshot(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Reflect.ownKeys(value).length !== 2 ||
+    !Object.hasOwn(value, "force") ||
+    !Object.hasOwn(value, "resources") ||
+    !Number.isInteger(value.force) ||
+    Number(value.force) < 0 ||
+    Number(value.force) > 0x7fffffff ||
+    !isRecord(value.resources)
+  )
+    return false;
+  const resources = value.resources;
+  return (
+    (Object.getPrototypeOf(resources) === Object.prototype ||
+      Object.getPrototypeOf(resources) === null) &&
+    Reflect.ownKeys(resources).length === stocks.length &&
+    stocks.every((resource) => {
+      const amount: unknown = Object.getOwnPropertyDescriptor(resources, resource)?.value;
+      return (
+        typeof amount === "number" &&
+        Number.isInteger(amount) &&
+        amount >= 0 &&
+        amount <= 0x7fffffff
+      );
+    })
+  );
+}
+
+function isPowerSnapshot(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Reflect.ownKeys(value).length !== 4
+  )
+    return false;
+  for (const key of ["force", "used", "produced"]) {
+    const amount: unknown = Object.getOwnPropertyDescriptor(value, key)?.value;
+    if (
+      typeof amount !== "number" ||
+      !Number.isInteger(amount) ||
+      amount < 0 ||
+      amount > 0x7fffffff
+    )
+      return false;
+  }
+  const brownout: unknown = Object.getOwnPropertyDescriptor(value, "brownout")?.value;
+  return typeof brownout === "boolean" && brownout === Number(value.used) > Number(value.produced);
+}
+
+function isEntityPower(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Reflect.ownKeys(value).length !== 3
+  )
+    return false;
+  const amount: unknown = Object.getOwnPropertyDescriptor(value, "amount")?.value;
+  const enabled: unknown = Object.getOwnPropertyDescriptor(value, "enabled")?.value;
+  const powered: unknown = Object.getOwnPropertyDescriptor(value, "powered")?.value;
+  return (
+    typeof amount === "number" &&
+    Number.isInteger(amount) &&
+    amount >= -0x80000000 &&
+    amount <= 0x7fffffff &&
+    typeof enabled === "boolean" &&
+    typeof powered === "boolean" &&
+    (enabled || !powered)
+  );
+}
+
 export function isOverlayData(value: unknown): value is DebugOverlayData {
   if (!isRecord(value) || !Number.isSafeInteger(value.tick) || Number(value.tick) < 0) return false;
   for (const [key, layers] of [
@@ -238,6 +314,65 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
     (state.overlays.tick !== snapshot.tick || snapshot.mode !== "debug-no-fog")
   )
     return false;
+  if (snapshot.banks !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !Array.isArray(snapshot.banks) ||
+      snapshot.banks.length > 8 ||
+      ![...snapshot.banks].every(isBankSnapshot)
+    )
+      return false;
+    let previous = -1;
+    for (const bank of snapshot.banks) {
+      if (Number(bank.force) <= previous) return false;
+      previous = Number(bank.force);
+    }
+  }
+  if (snapshot.constructionRequests !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !Array.isArray(snapshot.constructionRequests) ||
+      ![...snapshot.constructionRequests].every((request: unknown) => {
+        if (
+          !isRecord(request) ||
+          Object.getPrototypeOf(request) !== Object.prototype ||
+          typeof request.handle !== "string" ||
+          typeof request.definition !== "string" ||
+          !/^([a-z0-9-]+\.)?structure:[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(request.definition) ||
+          !Number.isInteger(request.force) ||
+          Number(request.force) < 0 ||
+          Number(request.force) > 0x7fffffff ||
+          !point(request) ||
+          !Number.isInteger(request.facing) ||
+          Number(request.facing) < 0 ||
+          Number(request.facing) > 0xffff
+        )
+          return false;
+        if (request.status === "clearing")
+          return Reflect.ownKeys(request).length === 7 && request.reason === undefined;
+        return (
+          request.status === "refused" &&
+          Reflect.ownKeys(request).length === 8 &&
+          CONSTRUCTION_REFUSALS.some((reason) => reason === request.reason)
+        );
+      })
+    )
+      return false;
+  }
+  if (snapshot.power !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !Array.isArray(snapshot.power) ||
+      snapshot.power.length > 8 ||
+      ![...snapshot.power].every(isPowerSnapshot)
+    )
+      return false;
+    let previous = -1;
+    for (const power of snapshot.power) {
+      if (Number(power.force) <= previous) return false;
+      previous = Number(power.force);
+    }
+  }
   return snapshot.entities.every((entity: unknown) => {
     if (
       !isRecord(entity) ||
@@ -245,10 +380,55 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
       typeof entity.definition !== "string"
     )
       return false;
+    if (entity.constructionSite !== undefined && entity.constructionSite !== true) return false;
+    if (entity.construction !== undefined) {
+      const progress = entity.construction;
+      if (
+        snapshot.mode !== "controlled" ||
+        entity.constructionSite !== true ||
+        !isRecord(progress) ||
+        Object.getPrototypeOf(progress) !== Object.prototype ||
+        Reflect.ownKeys(progress).length !== 4 ||
+        ![
+          progress.completedTicks,
+          progress.totalTicks,
+          progress.quarter,
+          progress.buildersWorking,
+        ].every(Number.isInteger) ||
+        Number(progress.completedTicks) < 0 ||
+        Number(progress.totalTicks) < 0 ||
+        Number(progress.totalTicks) > 0x7fffffff ||
+        Number(progress.completedTicks) > Number(progress.totalTicks) ||
+        Number(progress.quarter) < 0 ||
+        Number(progress.quarter) > 3 ||
+        (progress.completedTicks === progress.totalTicks && progress.quarter !== 0) ||
+        Number(progress.buildersWorking) < 0 ||
+        Number(progress.buildersWorking) > 0xffffffff
+      )
+        return false;
+    }
+    if (entity.constructionOrder !== undefined) {
+      const order = entity.constructionOrder;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(order) ||
+        Object.getPrototypeOf(order) !== Object.prototype ||
+        Reflect.ownKeys(order).length !== 2 ||
+        typeof order.site !== "string" ||
+        typeof order.state !== "string" ||
+        !["approaching", "working", "blocked"].includes(order.state)
+      )
+        return false;
+    }
     if (
       ![entity.force, entity.x, entity.y, entity.facing, entity.health, entity.maxHealth].every(
         Number.isInteger,
       )
+    )
+      return false;
+    if (
+      entity.power !== undefined &&
+      (snapshot.mode !== "controlled" || !isEntityPower(entity.power))
     )
       return false;
     return (

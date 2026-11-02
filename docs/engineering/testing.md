@@ -35,7 +35,49 @@ The game is only as trustworthy as its determinism. Most of the testing effort g
 
 ### Map-aware command-log format (version 2)
 
-The JSON envelope is `{ "format": 2, "simVersion": 9, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
+The JSON envelope is `{ "format": 2, "simVersion": 14, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
+
+Optional `setup.normal` records the normal starting kit, content identity, selected
+spawns/teams and resolved starting settings. Normal startup creates real entities
+before tick zero; no debug commands appear in its initial log. The normal-start
+tests retain fixed initial/two-tick checkpoint goldens for the authored Eastern
+Collective kit on Training Grounds. Existing debug scenario state hashes remain
+unchanged under SIM11; their version headers advance explicitly. A browser worker
+journey also checks failed-init retry, the private seven-entity controlled view,
+Bun/browser startup agreement, ordinary orders and debug/export refusal.
+
+SIM11 appends real stock-bank entities after the starter entities, preserving
+their IDs. Normal-start initial/two-tick goldens are `59224a8b433ff77c` and
+`1314cf05d33bed96`. Bank operations participate in World serialization and hashes;
+bank tests cover same-tick affordability, rejected mutations, grant lifetimes and
+private projections. The worker journey checks the permitted 5,000-credit bank
+and excludes the opposing bank.
+
+SIM12 adds normal power state and site-marker registration. Normal-start goldens
+are `6b57c6d06dca4510` initially and `36853bd25b4f04d0` at tick two; debug state
+goldens stay unchanged. Power regressions cover exact capacity, brownout,
+completion, producer loss, manual shutdown, ownership, permissions and copied
+private views. The worker journey verifies private HQ supply and a real toggle.
+
+SIM13 adds paid construction sites, pending clearance and builder assignments to
+the normal World schema, and hashes all validated definitions with canonical
+object-key order. Current normal-start goldens are `8f7c495caef2c4e5` initially
+and `db9d1bda0947bc67` at tick
+two. Focused checks cover rotated occupancy, the six/three-cell boundary, provider
+ownership/completion, remote node exceptions, full atomic payment, competing
+funds, once-only cancellation, destruction loss, clearance timeout and newer
+orders, structure-cap races and unit-disc overlap at footprint boundaries. The
+authored Industrial Reactor recipe is checked without changing its
+balance values. Debug state goldens remain unchanged.
+
+SIM14 adds canonical builder approach/progress state and an assistance command.
+Normal-start goldens are `ae83e3fd8c458e31` initially and `05e88e9b90e1c8b8` at
+tick two. Work checks cover actual arrival, assistance rates, leave/resume,
+blocked retry, unreachable fallback, zero/max duration, deaths, large radii and
+preserving newer orders during cleanup. The worker journey builds, stops,
+resumes and completes an authored reactor, checks power activation and refuses
+an unfinished-construction refund after completion. Debug state goldens remain
+unchanged.
 
 `setup` contains:
 
@@ -76,6 +118,7 @@ On a browser scenario golden mismatch, Playwright attaches two browser traces an
 ## 4. Tooling
 
 - **Runner:** `bun test` for everything that runs in Bun. **Playwright** for browser runs; it's a test tool, not a game dependency. Its specs are `apps/web/e2e/*.e2e.ts` (named so `bun test` ignores them), configured by the root `playwright.config.ts` and run with `bun run test:browsers`.
+- **CLI integration deadlines:** the repeated 10,000-tick golden replay and benchmark unit-count acceptance tests allow 15 seconds for cold child processes and warmup on shared CI runners. Their inputs, work and assertions stay fixed. This correctness-test deadline is separate from the renderer's 60 FPS acceptance gate.
 - **CI:** GitHub Actions checks merged batches on `main`: `bun run check`, `typecheck`, `test`, `build`, content validation and cross-engine browser determinism. New pushes cancel an outdated main run, so delivery can proceed without waiting for the same suite on every small PR. Inspect the final batch's run and fix any failures before starting the next batch. The workflow can also be dispatched manually. Nightly fuzz, AI-vs-AI and benchmarks remain planned.
 - **Browser jobs:** Chromium, Firefox and WebKit run in separate matrix jobs with the same tests and unchanged 15-minute job limits. Linux Firefox uses headed Xvfb/Mesa for WebGL; the other engines remain headless. Keep smoke journeys bounded and use the existing initialization readiness budget for cold map loads, inside the normal test deadline.
 - **Fixtures:** `@open-neo-rts/sim/testing` exports fresh 8×8 `flatMap()` and `terrainMap()` inputs (the latter includes a plateau, ramp, water, surfaces and biomes), `easternCollectiveTier1Definitions()` (the seven original tier-1 unit JSON files converted to integers) and `createCommandLog()`. Each log has `move(tick, seat, entities, x, y)`, `stop(tick, seat, entities)`, `spawn(tick, seat, definition, force, x, y, facing = 0)` and `spawnArmy(tick, seat, count, definition, force, x, y, facing = 0)`. They return canonical commands, assigning sequences across seats and types from 0 per tick within that log; use one builder for each command log. Army spawning returns commands for N units at the same position, without changing the world. `scriptedController({ [issueTick]: commands })` returns a controller for `registerController`: it emits at the issue tick, and the kernel executes those commands on the following tick.

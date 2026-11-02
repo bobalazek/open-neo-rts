@@ -1,5 +1,14 @@
 import type { Issue } from "@open-neo-rts/content";
 import type { Grant } from "./commands";
+import { constructionFeature, constructionWorkFeature } from "./features/construction";
+import {
+  checkNormalMatchSetup,
+  copyNormalMatchSetup,
+  initializeNormalMatch,
+  type NormalMatchSetup,
+  normalMatchIdentity,
+} from "./features/control/normal-match";
+import { initializeForceBanks, initializeForcePower } from "./features/economy";
 import {
   checkDefinitions,
   type Definition,
@@ -19,7 +28,7 @@ export {
 } from "./match-map";
 
 /** Bump whenever simulation outcomes change. */
-export const SIM_VERSION = 9;
+export const SIM_VERSION = 14;
 
 /** Map-aware setup; definitions are an ordered table addressed by their unique IDs. */
 export interface MatchSetup {
@@ -31,6 +40,8 @@ export interface MatchSetup {
   seats: readonly number[];
   grants: readonly Grant[];
   definitions: readonly Definition[];
+  /** Resolved first-playable initialization; omitted by debug previews. */
+  normal?: NormalMatchSetup;
 }
 
 /** Validates/copies static map input, then registers features in their fixed order. */
@@ -45,7 +56,9 @@ export function createMatch(setup: MatchSetup): Kernel {
     throw new Error(
       `Invalid match map:\n${issues.map(({ path, message }) => `${path}: ${message}`).join("\n")}`,
     );
-  const kernel = createKernel(setup);
+  checkNormalMatchSetup(setup);
+  setup = copyNormalMatchSetup(setup);
+  const kernel = createKernel({ ...setup, setupIdentity: normalMatchIdentity(setup) });
   const definitions = setup.definitions.map((definition) =>
     Object.freeze({
       ...definition,
@@ -55,6 +68,14 @@ export function createMatch(setup: MatchSetup): Kernel {
       ...(definition.cells && { cells: Object.freeze([...definition.cells]) }),
       ...(definition.nodeKinds && { nodeKinds: Object.freeze([...definition.nodeKinds]) }),
       ...(definition.domains && { domains: Object.freeze([...definition.domains]) }),
+      ...(definition.requires && { requires: Object.freeze([...definition.requires]) }),
+      ...(definition.builds && { builds: Object.freeze([...definition.builds]) }),
+      ...(definition.construction && {
+        construction: Object.freeze({
+          cost: Object.freeze({ ...definition.construction.cost }),
+          buildTicks: definition.construction.buildTicks,
+        }),
+      }),
     }),
   );
   register(
@@ -70,5 +91,10 @@ export function createMatch(setup: MatchSetup): Kernel {
     setup.forces.map((f) => f.index),
   );
   register(kernel, movementFeature({ ...setup, definitions }));
+  if (setup.normal) initializeForcePower(kernel, setup.forces, setup.grants);
+  initializeNormalMatch(kernel, { ...setup, definitions });
+  if (setup.normal) initializeForceBanks(kernel, setup.normal.forces, setup.grants);
+  if (setup.normal) register(kernel, constructionFeature({ ...setup, definitions }));
+  if (setup.normal) register(kernel, constructionWorkFeature({ ...setup, definitions }));
   return kernel;
 }
