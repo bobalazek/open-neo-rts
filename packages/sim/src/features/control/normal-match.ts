@@ -1,5 +1,6 @@
 import {
   arr,
+  bool,
   type GroundDomain,
   idOf,
   int,
@@ -26,13 +27,18 @@ import {
   type NavigationObject,
 } from "../movement/navigation";
 import { labelReachability } from "../movement/reachability";
+import { ELIMINATION_RULES, type EliminationRule } from "../victory";
 import { FOG_MODES, type FogMode } from "../vision";
+import { skirmishPolicy } from "./skirmish";
 
 export interface NormalMatchSettings {
   readonly startingCredits: number;
   readonly popCap: number;
   readonly structureCap: number;
   readonly fog?: FogMode;
+  readonly friendlyFire?: boolean;
+  readonly highGroundMissPerMille?: number;
+  readonly elimination?: EliminationRule;
 }
 
 export interface NormalMatchSetup {
@@ -42,6 +48,11 @@ export interface NormalMatchSetup {
     readonly players: { readonly min: number; readonly max: number };
   };
   readonly settings: NormalMatchSettings;
+  readonly bots?: readonly {
+    readonly seat: number;
+    readonly kind: "idle" | "basic-skirmish";
+    readonly force?: number;
+  }[];
   readonly forces: readonly {
     readonly index: number;
     readonly team: number;
@@ -74,12 +85,14 @@ export interface NormalMatchOptions {
   readonly seats: readonly number[];
   readonly grants: readonly Grant[];
   readonly settings?: Partial<NormalMatchSettings>;
+  readonly bots?: NormalMatchSetup["bots"];
 }
 
 const required = <T>(value: T | undefined): T =>
   value === undefined ? refuse("incomplete normal-match setup") : value;
-const setting = (id: "startingCredits" | "popCap" | "structureCap") =>
-  required(MATCH_SETTINGS.find((entry) => entry.id === id));
+const setting = (
+  id: "startingCredits" | "popCap" | "structureCap" | "friendlyFire" | "highGroundMissPerMille",
+) => required(MATCH_SETTINGS.find((entry) => entry.id === id));
 const settingSchema = (id: "startingCredits" | "popCap" | "structureCap") =>
   int(setting(id).min, setting(id).max);
 const index = () => int(0, 0x7fffffff);
@@ -123,7 +136,21 @@ export const normalMatchSchema = strictObject({
     popCap: settingSchema("popCap"),
     structureCap: settingSchema("structureCap"),
     fog: opt(oneOf(FOG_MODES)),
+    friendlyFire: opt(bool()),
+    highGroundMissPerMille: opt(int(0, 1000)),
+    elimination: opt(oneOf(ELIMINATION_RULES)),
   }),
+  bots: opt(
+    arr(
+      strictObject({
+        seat: int(1, 0x7fffffff),
+        kind: oneOf(["idle", "basic-skirmish"]),
+        force: opt(index()),
+      }),
+      0,
+      16,
+    ),
+  ),
   forces: arr(
     strictObject({
       index: index(),
@@ -160,7 +187,16 @@ export function createNormalMatchSetup(options: NormalMatchOptions): MatchSetup 
   const { catalog } = options;
   if (
     Object.keys(options.settings ?? {}).some(
-      (id) => !["startingCredits", "popCap", "structureCap", "fog"].includes(id),
+      (id) =>
+        ![
+          "startingCredits",
+          "popCap",
+          "structureCap",
+          "fog",
+          "friendlyFire",
+          "highGroundMissPerMille",
+          "elimination",
+        ].includes(id),
     )
   )
     refuse("unsupported starting setting");
@@ -172,6 +208,10 @@ export function createNormalMatchSetup(options: NormalMatchOptions): MatchSetup 
       ]),
     ),
     fog: options.settings?.fog ?? "standard",
+    friendlyFire: options.settings?.friendlyFire ?? setting("friendlyFire").default,
+    highGroundMissPerMille:
+      options.settings?.highGroundMissPerMille ?? setting("highGroundMissPerMille").default,
+    elimination: options.settings?.elimination ?? "annihilation",
   } as unknown as NormalMatchSettings;
   const definitions: Definition[] = catalog.definitions.map((def) => ({
     id: def.id,
@@ -247,6 +287,7 @@ export function createNormalMatchSetup(options: NormalMatchOptions): MatchSetup 
       gameplayHash: catalog.gameplayHash,
       mapSupport: options.mapSupport,
       settings,
+      ...(options.bots?.length && { bots: options.bots }),
       forces,
     },
   };
@@ -271,6 +312,36 @@ export function checkNormalMatchSetup(setup: MatchSetup): void {
     refuse("Force count is outside the map's supported player range");
   const forceIds = new Set(setup.forces.map((force) => force.index));
   const seats = new Set(setup.seats);
+  const botSeats = new Set<number>();
+  for (const bot of normal.bots ?? []) {
+    if (
+      !seats.has(bot.seat) ||
+      botSeats.has(bot.seat) ||
+      !setup.grants.some(
+        (grant) =>
+          grant.seat === bot.seat &&
+          grant.scopes.length > 0 &&
+          grant.grantedAtTick === 0 &&
+          (grant.expiresAtTick === undefined || grant.expiresAtTick > 0) &&
+          (grant.revokedAtTick === undefined || grant.revokedAtTick > 0),
+      )
+    )
+      refuse("bot seats must be unique declared seats with an active initial grant");
+    botSeats.add(bot.seat);
+    if (bot.kind === "idle" && bot.force !== undefined)
+      refuse("idle bots have no Force policy selection");
+    if (bot.kind === "basic-skirmish") {
+      if (
+        bot.force === undefined ||
+        !forceIds.has(bot.force) ||
+        !(["unit.orders", "economy.build", "production.queue"] as const).every((scope) =>
+          hasGrant(setup.grants, bot.seat, bot.force as number, scope, 0),
+        )
+      )
+        refuse("basic skirmish needs one declared Force with initial unit/build/production grants");
+      skirmishPolicy(setup, bot.force);
+    }
+  }
   if (forceIds.size !== setup.forces.length || seats.size !== setup.seats.length)
     refuse("Force and seat IDs must be unique");
   const slots = new Set(normal.forces.map((force) => force.index));
@@ -360,6 +431,24 @@ export function copyNormalMatchSetup(setup: MatchSetup): MatchSetup {
         popCap: normal.settings.popCap,
         structureCap: normal.settings.structureCap,
         fog: normal.settings.fog ?? "standard",
+        friendlyFire: normal.settings.friendlyFire ?? (setting("friendlyFire").default as boolean),
+        highGroundMissPerMille:
+          normal.settings.highGroundMissPerMille ??
+          (setting("highGroundMissPerMille").default as number),
+        elimination: normal.settings.elimination ?? "annihilation",
+      }),
+      ...(normal.bots?.length && {
+        bots: Object.freeze(
+          [...normal.bots]
+            .sort((a, b) => a.seat - b.seat)
+            .map((bot) =>
+              Object.freeze({
+                seat: bot.seat,
+                kind: bot.kind,
+                ...(bot.force !== undefined && { force: bot.force }),
+              }),
+            ),
+        ),
       }),
       forces: Object.freeze(
         [...normal.forces]

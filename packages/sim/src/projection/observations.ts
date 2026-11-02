@@ -4,8 +4,17 @@ import { createProjection, type SeatSnapshot } from ".";
 
 /** Each bot receives its own copy; changing it cannot change the next observation or simulation. */
 function copy(snapshot: SeatSnapshot): SeatSnapshot {
+  // Combat events and their opaque allocator are cosmetic, not restored gameplay inputs.
+  const { combatEvents: _combatEvents, ...gameplay } = snapshot;
   return {
-    ...snapshot,
+    ...gameplay,
+    ...(snapshot.victory && {
+      victory: {
+        ...snapshot.victory,
+        forces: snapshot.victory.forces.map((force) => ({ ...force })),
+        result: snapshot.victory.result && { ...snapshot.victory.result },
+      },
+    }),
     entities: snapshot.entities.map((entity) => ({
       ...entity,
       order: entity.order && { ...entity.order },
@@ -35,6 +44,9 @@ function copy(snapshot: SeatSnapshot): SeatSnapshot {
       fog: snapshot.fog.map((grid) => ({ ...grid, cells: grid.cells.slice() })),
     }),
     ...(snapshot.ghosts && { ghosts: snapshot.ghosts.map((ghost) => ({ ...ghost })) }),
+    ...(snapshot.resourceNodes && {
+      resourceNodes: snapshot.resourceNodes.map((node) => ({ ...node })),
+    }),
   };
 }
 
@@ -61,6 +73,7 @@ export function initializeObservations(kernel: Kernel, setup: MatchSetup): void 
   const projections = new Map(
     setup.seats.map((seat) => [seat, createProjection(setup, seat, "controlled")]),
   );
+  kernel.observationProjections = projections;
   const snapshots = new Map<number, SeatSnapshot>();
   const capture = () => {
     for (const [seat, projection] of projections) snapshots.set(seat, projection.snapshot(kernel));

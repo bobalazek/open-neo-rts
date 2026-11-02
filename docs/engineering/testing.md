@@ -35,7 +35,7 @@ The game is only as trustworthy as its determinism. Most of the testing effort g
 
 ### Map-aware command-log format (version 2)
 
-The JSON envelope is `{ "format": 2, "simVersion": 25, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
+The JSON envelope is `{ "format": 2, "simVersion": 30, "setup": { ... }, "commands": [ ... ] }`. `format` versions the file shape; `simVersion` must equal the exported `SIM_VERSION`. Unknown fields and malformed values are rejected with JSON paths. Logs from previous simulation versions are incompatible: there is no implicit migration. Re-author them with explicit map and placement metadata under the current simulation version and regenerate their goldens deliberately.
 
 Optional `setup.normal` records the normal starting kit, content identity, selected
 spawns/teams and resolved starting settings. Normal startup creates real entities
@@ -223,3 +223,65 @@ copied private repair status. The original harvesting, targeting and production
 interfaces remain intact. Missing authored repair metadata remains unavailable;
 actual Field Technician activation is a separate balance change. Debug hashes
 remain unchanged. Full save-file identity remains separate.
+
+
+SIM26 activates manual adjacent Field Technician structure repair at 10 HP/second
+and 25% full-repair credit cost, using the existing content-format example as a
+recorded provisional default. The authored compiler assertion verifies all target,
+rate, cost, range and automatic fields. Existing normal fixture goldens remain
+`546cd5a52356f5c8` and `c8652b8de2ae48f3`: that initializer fixture deliberately
+supplies a minimal catalog without repair metadata. Debug hashes are unchanged.
+
+
+SIM27 adds deterministic hosted bot seats with counted work, cursor/target/pending
+decisions, seeded streams, canonical private projection handle allocators and
+already-resolved queued commands. Same-match restore validates atomically and
+retains stale queued references for ordinary execution-time refusal. Regressions
+reproduce enemy-target ownership rejection and a production cancellation whose
+item completes after AI emission, then compare restored twin continuation.
+A real worker-thread check verifies idle host initialization, private seat output
+and refusal of human commands for bot-owned seats. The AI package is pure and
+host-independent; only internal workspace dependency direction changes. Normal
+stub/debug goldens stay unchanged without configured bots. Full save-file identity
+and actual gameplay policy remain separate tasks.
+
+The normal local-flow browser batch exercises saved setup/spawn refusal, canceled
+loading followed by real initialization, worker failure/retry, pause and history
+cleanup against the integrated worker. Root's six exact Chromium journeys passed
+in 13.2 seconds on an isolated SwiftShader server, including the four existing
+construction/extraction/production/hauling worker cases. No foreground FPS or
+WebGPU hardware acceptance is implied.
+
+
+SIM28 adds canonical instant/bullet/missile flight, swept contacts, pending
+impacts, authored direct/splash/delayed damage and death cleanup. Normal goldens
+are `2a670245f8e608c0` initially and `fcb5865d3da9dc4a` at tick two; debug hashes
+stay unchanged. Independent review caught and closed contact-time splash, newborn
+motion capture and cosmetic events entering bot observations. Real producer death
+refunds once in the same completed tick. The added browser worker journey uses an
+explicit compiled authored rifle fixture, orders a currently visible in-range
+soldier attack, and verifies actual damage/death plus scoped eN/pN publication.
+All five normal worker journeys pass. A preexisting repair regression now expects
+a zero-health actor to be removed, preserving its no-revival assertion.
+
+
+SIM29 adds the first normal basic-skirmish bot policy. Focused proof uses original
+Eastern Collective gameplay JSON on a small flat map and reaches a paid Dragon Tank
+using real builder work, stock spending, five-credit/second cargo hauling and
+material extraction. Policy memory, budgets, opaque mappings, queues and random
+state have deterministic twin/restore coverage. Independent review caught and
+closed a structure-origin range mismatch with rotated footprint boundary cases.
+The no-bot normal initializer goldens remain `2a670245f8e608c0` and
+`fcb5865d3da9dc4a`; debug hashes remain unchanged. Full Training Grounds play and
+20 complete AI matches are not supplied by these focused cases.
+
+
+SIM30 adds canonical Force/team outcomes, surrender votes and final result.
+Normal goldens are `3cc53b5815a5da84` initially and `9683cd200f672d9a` at tick two;
+debug hashes stay unchanged. Focused checks cover excluded walls, headquarters/base
+loss, surviving allies, simultaneous draw, scoped shared surrender, copied public
+outcomes and terminal hash stability. Independent review caught and closed the
+shared replay loop hanging after terminal ticks: long requested runs now stop at
+finish, traces remain valid, and later scheduled commands are rejected explicitly.
+The combined victory/scenario/trace/worker-wire batch passes76 tests/288 assertions.
+Raw outcome rows are canonical ECS state; full save-file restoration is still2-33.

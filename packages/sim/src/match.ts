@@ -6,6 +6,7 @@ import {
   constructionWorkFeature,
   structureRepairFeature,
 } from "./features/construction";
+import { initializeBotSeats } from "./features/control/bots";
 import {
   checkNormalMatchSetup,
   copyNormalMatchSetup,
@@ -30,6 +31,8 @@ import { copyWeapons } from "./features/entities/weapons";
 import { movementFeature } from "./features/movement";
 import { TerrainMovement } from "./features/movement/terrain-movement";
 import { productionFeature } from "./features/production";
+import { initializeProjectiles } from "./features/projectiles";
+import { initializeVictory } from "./features/victory";
 import { initializeVisibilityMemory, initializeVision } from "./features/vision";
 import { createKernel, type Kernel, register } from "./kernel";
 import { checkMatchMap, type MatchMap, matchMapSchema } from "./match-map";
@@ -43,7 +46,7 @@ export {
 } from "./match-map";
 
 /** Bump whenever simulation outcomes change. */
-export const SIM_VERSION = 25;
+export const SIM_VERSION = 30;
 
 /** Map-aware setup; definitions are an ordered table addressed by their unique IDs. */
 export interface MatchSetup {
@@ -152,11 +155,14 @@ export function createMatch(setup: MatchSetup): Kernel {
   if (setup.normal) register(kernel, constructionFeature({ ...setup, definitions }));
   if (setup.normal) register(kernel, constructionWorkFeature({ ...setup, definitions }));
   if (setup.normal) register(kernel, structureRepairFeature({ ...setup, definitions }));
+  if (setup.normal) register(kernel, combatFeature({ ...setup, definitions }));
+  if (setup.normal) initializeProjectiles(kernel, { ...setup, definitions });
   if (setup.normal) register(kernel, productionFeature({ ...setup, definitions }));
   if (setup.normal) initializeHarvesting(kernel, { definitions, grants: setup.grants });
   if (setup.normal) initializeVision(kernel, { ...setup, definitions });
   if (setup.normal) initializeVisibilityMemory(kernel, { ...setup, definitions });
-  if (setup.normal) register(kernel, combatFeature({ ...setup, definitions }));
+  initializeVictory(kernel, { ...setup, definitions });
   initializeObservations(kernel, { ...setup, definitions });
+  initializeBotSeats(kernel, { ...setup, definitions });
   return kernel;
 }

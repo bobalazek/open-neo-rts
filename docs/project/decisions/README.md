@@ -20,6 +20,14 @@ One file per non-obvious decision. Append-only: once written, an entry isn't edi
 
 ## Index
 
+- [2026-11-02 — First defeat resolution](./2026-11-02-provisional-defeat-resolution.md) — Existing elimination predicates, unanimous scoped surrender and bounded terminal replay.
+
+- [2026-11-02 — Provisional basic bot](./2026-11-02-provisional-basic-bot.md) — Existing Eastern Collective roster, paid build order, permitted scouting and bounded recovery.
+
+- [2026-11-02 — Provisional projectile resolution](./2026-11-02-provisional-projectile-resolution.md) — Physical uphill misses, authored damage and contact-time geometry under delegated defaults.
+
+- [2026-11-02 — Provisional Field Technician repair](./2026-11-02-provisional-builder-repair.md) — Manual adjacent structure repair at 10 HP/second and 25% full-repair credit price under delegated defaults.
+
 Newest first.
 
 - [2026-11-02 — Implement defaults without repeated questions](./2026-11-02-provisional-implementation-autonomy.md) — Owner delegates provisional gameplay decisions and wants continuous implementation.

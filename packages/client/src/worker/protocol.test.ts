@@ -98,6 +98,37 @@ test("worker replies accept only opaque attack target handles", () => {
     ).toBe(false);
 });
 
+test("worker replies bound combat events and reject authoritative round IDs, force IDs and invalid locations", () => {
+  const packet = (combatEvents: unknown, mode = "controlled") => ({
+    id: 1,
+    state: { paused: true, speed: 1, snapshot: { tick: 1, mode, entities: [], combatEvents } },
+  });
+  const event = { type: "flight", x: 1024, y: 2048, projectile: "missile", handle: "p1" };
+  expect(isWorkerReply(packet([event]))).toBe(true);
+  expect(isWorkerReply(packet([{ ...event, entity: "e2" }]))).toBe(true);
+  expect(isWorkerReply(packet([{ type: "death", x: 1024, y: 2048 }]))).toBe(true);
+  for (const bad of [
+    null,
+    {},
+    [null],
+    [{ ...event, round: 5 }],
+    [{ ...event, force: 1 }],
+    [{ ...event, entity: 5 }],
+    [{ ...event, entity: "g1" }],
+    [{ ...event, entity: "p1" }],
+    [{ ...event, x: -1 }],
+    [{ ...event, y: 0.5 }],
+    [{ ...event, x: 512 * 1024 }],
+    [{ ...event, type: "unknown" }],
+    [{ ...event, handle: 1 }],
+    [{ ...event, handle: "e1" }],
+    [{ ...event, amount: 0x80000000 }],
+    Array(8193).fill(event),
+  ])
+    expect(isWorkerReply(packet(bad))).toBe(false);
+  expect(isWorkerReply(packet([event], "debug-no-fog"))).toBe(false);
+});
+
 test("worker replies validate extraction status and bounded finite or unlimited remaining deposits", () => {
   const extraction = { kind: "materials", remaining: 4, status: "active" };
   const packet = (value: unknown, mode = "controlled") =>
@@ -311,4 +342,72 @@ test("worker replies validate bounded private production queues, work and point 
     { ...production, rally: { x: 1.5, y: 3 } },
   ])
     expect(isWorkerReply(powerReply([power], [{ ...entity, production: malformed }]))).toBe(false);
+});
+
+test("discovered resource origins require exact public fields and a permitted explored cell", () => {
+  const cells = new Uint8Array(16);
+  cells[5] = 1;
+  cells[6] = 2;
+  const node = { kind: "materials", x: 1024, y: 1024 };
+  const packet = (resourceNodes: unknown, mode = "controlled") => ({
+    id: 1,
+    state: {
+      paused: true,
+      speed: 1,
+      snapshot: {
+        tick: 0,
+        mode,
+        entities: [],
+        fog: [{ group: 1, width: 4, height: 4, cells }],
+        ghosts: [],
+        resourceNodes,
+      },
+    },
+  });
+  expect(isWorkerReply(packet([node, { ...node, kind: "oil", x: 2048 }]))).toBe(true);
+  for (const bad of [
+    null,
+    {},
+    [null],
+    [node, node],
+    [{ ...node, x: 0 }],
+    [{ ...node, x: 4096 }],
+    [{ ...node, x: 1025 }],
+    [{ ...node, y: -1024 }],
+    [{ ...node, kind: "ore" }],
+    [{ ...node, remaining: 10 }],
+    [Object.assign(Object.create(node), node)],
+    [{ ...node, [Symbol("extra")]: 1 }],
+    Array(1),
+  ])
+    expect(isWorkerReply(packet(bad))).toBe(false);
+  expect(isWorkerReply(packet([node], "debug-no-fog"))).toBe(false);
+});
+
+test("victory replies validate sorted public defeats and one consistent final result", () => {
+  const active = { force: 1, team: 1, reason: "active", tick: null };
+  const lost = { force: 0, team: 0, reason: "eliminated", tick: 1 };
+  const victory = {
+    rule: "annihilation",
+    forces: [lost, active],
+    result: { tick: 1, winner: 1, reason: "lastManStanding" },
+  };
+  const packet = (value: unknown, tick = 1, mode = "controlled") => ({
+    id: 1,
+    state: { paused: true, speed: 1, snapshot: { tick, mode, entities: [], victory: value } },
+  });
+  expect(isWorkerReply(packet(victory))).toBe(true);
+  expect(isWorkerReply(packet({ ...victory, forces: [active], result: null }, 0))).toBe(true);
+  for (const bad of [
+    { ...victory, rule: "unsupported" },
+    { ...victory, forces: [active, lost] },
+    { ...victory, forces: [lost, lost] },
+    { ...victory, forces: [{ ...lost, tick: 2 }, active] },
+    { ...victory, forces: [lost, { ...active, tick: 1 }] },
+    { ...victory, result: { ...victory.result, winner: 0 } },
+    { ...victory, result: { tick: 1, winner: null, reason: "draw" } },
+    { ...victory, extra: 1 },
+  ])
+    expect(isWorkerReply(packet(bad))).toBe(false);
+  expect(isWorkerReply(packet(victory, 1, "debug-no-fog"))).toBe(false);
 });

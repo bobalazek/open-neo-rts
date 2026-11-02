@@ -1,4 +1,5 @@
 // Seat-permitted copied state. Canonical fog and structure memory live in the vision feature.
+import { arr, int, validate } from "@open-neo-rts/content";
 import { hasGrant, type Scope } from "../commands";
 import { AttackOrder } from "../features/combat";
 import {
@@ -25,11 +26,15 @@ import {
   StructurePower,
 } from "../features/economy";
 import { Health, OwnerForce, Template, Transform } from "../features/entities";
+import { type PresentedCombatEvent, projectCombatEvents } from "../features/events/combat";
 import { MoveIntent } from "../features/movement";
 import { PRODUCTION_STATUSES, ProductionItem, ProductionRally } from "../features/production";
+import type { VictorySnapshot } from "../features/victory";
 import type { VisionGrid } from "../features/vision";
 import type { Kernel } from "../kernel";
 import type { MatchSetup } from "../match";
+import { resourceNodeOrigin } from "../match-map";
+import { strictObject } from "../snapshots/schema";
 
 export type { DebugOverlayData, DebugOverlayOptions } from "./debug";
 
@@ -84,6 +89,7 @@ export interface PresentedConstructionRequest {
   reason?: (typeof CONSTRUCTION_REFUSALS)[number];
 }
 export interface SeatSnapshot {
+  victory?: VictorySnapshot;
   tick: number;
   mode: ProjectionMode;
   entities: PresentedEntity[];
@@ -93,6 +99,9 @@ export interface SeatSnapshot {
   constructionRequests?: PresentedConstructionRequest[];
   fog?: VisionGrid[];
   ghosts?: PresentedGhost[];
+  combatEvents?: PresentedCombatEvent[];
+  /** Static node origins discovered through permitted canonical exploration; no stock/claims. */
+  resourceNodes?: { kind: "materials" | "oil"; x: number; y: number }[];
 }
 
 export interface PresentedGhost {
@@ -109,6 +118,17 @@ export interface PresentedGhost {
   constructionSite?: true;
 }
 
+/** Trusted host save state only: these authoritative IDs never enter seat snapshots. */
+export interface ProjectionState {
+  format: 1;
+  nextHandle: number;
+  nextGhost: number;
+  handles: number[][];
+  ghostHandles: number[][];
+}
+export type SeatProjection = ReturnType<typeof createProjection>;
+const HANDLE_MAX = 0xfffffffe;
+
 /** Per-seat handles never contain ECS IDs. Keep this object inside the authoritative host. */
 export function createProjection(setup: MatchSetup, seat: number, mode: ProjectionMode) {
   if (!setup.seats.includes(seat)) throw new Error("Unknown player seat");
@@ -118,10 +138,16 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
   let visible = new Map<string, number>();
   const ghostHandles = new Map<number, string>();
   let nextGhost = 1;
+  const roundHandles = new Map<number, string>();
+  let nextRound = 1;
+  const deathHandles = new Map<number, { handle: string; tick: number }>();
   let current: Kernel | undefined;
   return {
     snapshot(kernel: Kernel): SeatSnapshot {
       current = kernel;
+      const previousHandles = new Map([...handles].filter(([, handle]) => visible.has(handle)));
+      for (const [entity, remembered] of deathHandles)
+        if (remembered.tick !== kernel.tick) deathHandles.delete(entity);
       visible = new Map();
       const permits = (force: number, scope: Scope) =>
         kernel.visibility
@@ -135,6 +161,7 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
       const handleOf = (id: number) => {
         let handle = handles.get(id);
         if (!handle) {
+          if (nextHandle > HANDLE_MAX) throw new Error("Projection handles exhausted");
           handle = `e${nextHandle++}`;
           handles.set(id, handle);
         }
@@ -333,6 +360,7 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           if (!definition) throw new Error("Unknown remembered structure definition");
           let handle = ghostHandles.get(record.entity);
           if (!handle) {
+            if (nextGhost > HANDLE_MAX) throw new Error("Projection ghost handles exhausted");
             handle = `g${nextGhost++}`;
             ghostHandles.set(record.entity, handle);
           }
@@ -352,11 +380,18 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
         }
       }
       const published = new Set(visible.values());
+      for (const round of roundHandles.keys())
+        if (
+          !kernel.world.isAlive(round) &&
+          !(kernel.combatEvents ?? []).some((event) => event.round === round)
+        )
+          roundHandles.delete(round);
       for (const id of handles.keys()) if (!published.has(id)) handles.delete(id);
       return {
         tick: kernel.tick,
         mode,
         entities,
+        ...(kernel.victory && { victory: kernel.victory.snapshot() }),
         ...(kernel.economy && {
           banks: kernel.economy.snapshot(seat).filter((bank) => inspectEconomy(bank.force)),
         }),
@@ -364,7 +399,57 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           power: kernel.power.snapshot(seat).filter((power) => inspectEconomy(power.force)),
         }),
         ...(setup.normal && { constructionRequests }),
-        ...(mode === "controlled" && kernel.visibility && { fog, ghosts }),
+        ...(setup.normal &&
+          mode === "controlled" && {
+            combatEvents: projectCombatEvents(
+              kernel,
+              seat,
+              (round) => {
+                let handle = roundHandles.get(round);
+                if (!handle) {
+                  handle = `p${nextRound++}`;
+                  roundHandles.set(round, handle);
+                }
+                return handle;
+              },
+              (entity, type) => {
+                const current = handles.get(entity);
+                if (current && visible.get(current) === entity) return current;
+                if (type !== "death") return;
+                const previous = deathHandles.get(entity)?.handle ?? previousHandles.get(entity);
+                if (previous) deathHandles.set(entity, { handle: previous, tick: kernel.tick });
+                return previous;
+              },
+            ),
+          }),
+        ...(mode === "controlled" &&
+          kernel.visibility && {
+            fog,
+            ghosts,
+            resourceNodes: [
+              ...new Map(
+                (kernel.map?.resources ?? []).flatMap((resource) => {
+                  if (resource.kind === "ore") return [];
+                  const origin = resourceNodeOrigin(resource);
+                  if (
+                    !fog.some(
+                      (grid) =>
+                        origin.x >= 0 &&
+                        origin.y >= 0 &&
+                        origin.x < grid.width &&
+                        origin.y < grid.height &&
+                        (grid.cells[origin.y * grid.width + origin.x] ?? 0) > 0,
+                    )
+                  )
+                    return [];
+                  const node = { kind: resource.kind, x: origin.x * 1024, y: origin.y * 1024 };
+                  return [[`${node.y}:${node.x}:${node.kind}`, node] as const];
+                }),
+              ).values(),
+            ].sort(
+              (a, b) => a.y - b.y || a.x - b.x || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0),
+            ),
+          }),
       };
     },
     resolve(handle: unknown, scope?: Scope): number | undefined {
@@ -400,6 +485,65 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
             permits("research.spend")
           ? id
           : undefined;
+    },
+    serialize(): ProjectionState {
+      const rows = (mapping: Map<number, string>) =>
+        [...mapping]
+          .sort(([a], [b]) => a - b)
+          .map(([entity, handle]) => [entity, Number(handle.slice(1))]);
+      return {
+        format: 1,
+        nextHandle,
+        nextGhost,
+        handles: rows(handles),
+        ghostHandles: rows(ghostHandles),
+      };
+    },
+    validateState(value: unknown, kernel: Kernel): ProjectionState {
+      const row = arr(int(1, HANDLE_MAX), 2, 2);
+      const schema = strictObject({
+        format: int(1, 1),
+        nextHandle: int(1, HANDLE_MAX + 1),
+        nextGhost: int(1, HANDLE_MAX + 1),
+        handles: arr(row),
+        ghostHandles: arr(row),
+      });
+      if (validate(schema, value).length) throw new Error("Invalid projection mapping");
+      const state = value as ProjectionState;
+      for (const [rows, next, live] of [
+        [state.handles, state.nextHandle, true],
+        [state.ghostHandles, state.nextGhost, false],
+      ] as const) {
+        let previous = 0;
+        const used = new Set<number>();
+        for (const [id = 0, handle = 0] of rows) {
+          if (
+            id <= previous ||
+            handle >= next ||
+            used.has(handle) ||
+            (live && !kernel.world.isAlive(id))
+          )
+            throw new Error("Invalid projection mapping row");
+          previous = id;
+          used.add(handle);
+        }
+      }
+      return {
+        ...state,
+        handles: state.handles.map((row) => [...row]),
+        ghostHandles: state.ghostHandles.map((row) => [...row]),
+      };
+    },
+    load(value: unknown, kernel: Kernel): void {
+      const state = this.validateState(value, kernel);
+      handles.clear();
+      ghostHandles.clear();
+      visible.clear();
+      for (const [id = 0, handle = 0] of state.handles) handles.set(id, `e${handle}`);
+      for (const [id = 0, handle = 0] of state.ghostHandles) ghostHandles.set(id, `g${handle}`);
+      nextHandle = state.nextHandle;
+      nextGhost = state.nextGhost;
+      current = kernel;
     },
   };
 }

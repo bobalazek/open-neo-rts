@@ -10,9 +10,11 @@ import type {
   SpawnPlacement,
 } from "@open-neo-rts/sim";
 import {
+  COMBAT_EVENT_TYPES,
   CONSTRUCTION_REFUSALS,
   EXTRACTION_STATUSES,
   HARVEST_STATUSES,
+  MAX_COMBAT_EVENTS,
   PRODUCTION_STATUSES,
 } from "@open-neo-rts/sim";
 
@@ -274,6 +276,50 @@ const exact = (value: Record<string, unknown>, keys: readonly string[]) =>
   Reflect.ownKeys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
 
+function isVictory(value: unknown, tick: number): boolean {
+  if (
+    !isRecord(value) ||
+    !exact(value, ["rule", "forces", "result"]) ||
+    !["annihilation", "baseDestruction", "headquarters"].some((rule) => rule === value.rule) ||
+    !Array.isArray(value.forces) ||
+    value.forces.length < 1 ||
+    value.forces.length > 8
+  )
+    return false;
+  let previous = -1;
+  const activeTeams = new Set<number>();
+  for (const row of value.forces) {
+    if (
+      !isRecord(row) ||
+      !exact(row, ["force", "team", "reason", "tick"]) ||
+      !bounded(row.force) ||
+      Number(row.force) <= previous ||
+      !bounded(row.team) ||
+      !["active", "eliminated", "surrendered"].some((reason) => reason === row.reason)
+    )
+      return false;
+    previous = Number(row.force);
+    if (row.reason === "active") {
+      if (row.tick !== null) return false;
+      activeTeams.add(Number(row.team));
+    } else if (!bounded(row.tick, tick) || Number(row.tick) < 1) return false;
+  }
+  if (value.result === null) return true;
+  const result = value.result;
+  return (
+    isRecord(result) &&
+    exact(result, ["tick", "winner", "reason"]) &&
+    result.tick === tick &&
+    tick > 0 &&
+    (result.reason === "draw"
+      ? result.winner === null && activeTeams.size === 0
+      : result.reason === "lastManStanding" &&
+        bounded(result.winner) &&
+        activeTeams.size === 1 &&
+        activeTeams.has(Number(result.winner)))
+  );
+}
+
 function isFog(value: unknown): boolean {
   if (!Array.isArray(value) || value.length > 8) return false;
   let previous = -1,
@@ -460,6 +506,11 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
   )
     return false;
   if (state.hash !== undefined && snapshot.mode !== "debug-no-fog") return false;
+  if (
+    snapshot.victory !== undefined &&
+    (snapshot.mode !== "controlled" || !isVictory(snapshot.victory, Number(snapshot.tick)))
+  )
+    return false;
   if (snapshot.fog !== undefined || snapshot.ghosts !== undefined) {
     if (
       snapshot.mode !== "controlled" ||
@@ -467,6 +518,97 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
       !isGhosts(snapshot.ghosts, snapshot.fog, Number(snapshot.tick), snapshot.entities)
     )
       return false;
+  }
+  if (snapshot.combatEvents !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !Array.isArray(snapshot.combatEvents) ||
+      snapshot.combatEvents.length > MAX_COMBAT_EVENTS ||
+      ![...snapshot.combatEvents].every((event: unknown) => {
+        if (
+          !isRecord(event) ||
+          Object.getPrototypeOf(event) !== Object.prototype ||
+          Reflect.ownKeys(event).some(
+            (key) =>
+              typeof key !== "string" ||
+              !["type", "x", "y", "amount", "projectile", "handle", "entity"].includes(key),
+          )
+        )
+          return false;
+        if (
+          !COMBAT_EVENT_TYPES.some((type) => type === event.type) ||
+          ![event.x, event.y].every(
+            (value) =>
+              typeof value === "number" &&
+              Number.isInteger(value) &&
+              value >= 0 &&
+              value < 512 * 1024,
+          )
+        )
+          return false;
+        if (
+          event.amount !== undefined &&
+          (typeof event.amount !== "number" ||
+            !Number.isInteger(event.amount) ||
+            event.amount < 0 ||
+            event.amount > 0x7fffffff)
+        )
+          return false;
+        if (
+          event.handle !== undefined &&
+          (typeof event.handle !== "string" || !/^p[1-9][0-9]*$/.test(event.handle))
+        )
+          return false;
+        if (
+          event.entity !== undefined &&
+          (typeof event.entity !== "string" || !/^e[1-9][0-9]*$/.test(event.entity))
+        )
+          return false;
+        return (
+          event.projectile === undefined ||
+          ["instant", "bullet", "missile"].some((kind) => kind === event.projectile)
+        );
+      })
+    )
+      return false;
+  }
+  if (snapshot.resourceNodes !== undefined) {
+    if (
+      snapshot.mode !== "controlled" ||
+      !Array.isArray(snapshot.resourceNodes) ||
+      !Array.isArray(snapshot.fog) ||
+      !isFog(snapshot.fog)
+    )
+      return false;
+    let previous = "";
+    for (const node of snapshot.resourceNodes) {
+      if (
+        !isRecord(node) ||
+        !exact(node, ["kind", "x", "y"]) ||
+        !["materials", "oil"].includes(String(node.kind)) ||
+        !Number.isSafeInteger(node.x) ||
+        !Number.isSafeInteger(node.y) ||
+        Number(node.x) < 0 ||
+        Number(node.y) < 0 ||
+        Number(node.x) % 1024 !== 0 ||
+        Number(node.y) % 1024 !== 0 ||
+        !snapshot.fog.some(
+          (grid: unknown) =>
+            isRecord(grid) &&
+            Number(node.x) < Number(grid.width) * 1024 &&
+            Number(node.y) < Number(grid.height) * 1024 &&
+            grid.cells instanceof Uint8Array &&
+            (grid.cells[
+              Math.floor(Number(node.y) / 1024) * Number(grid.width) +
+                Math.floor(Number(node.x) / 1024)
+            ] ?? 0) > 0,
+        )
+      )
+        return false;
+      const key = `${String(node.y).padStart(6, "0")}:${String(node.x).padStart(6, "0")}:${node.kind}`;
+      if (previous && key <= previous) return false;
+      previous = key;
+    }
   }
   if (snapshot.banks !== undefined) {
     if (

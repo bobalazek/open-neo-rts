@@ -19,11 +19,14 @@ import {
   validateCommands,
 } from "../commands";
 import { type Component, World } from "../ecs";
+import type { BotSeats } from "../features/control/bots";
 import type { ForceBanks, ForceExtraction, ForcePower } from "../features/economy";
+import type { CombatEvent } from "../features/events/combat";
 import type { TerrainMovement } from "../features/movement/terrain-movement";
+import type { MatchVictory } from "../features/victory";
 import type { TerrainVision, VisibilityMemory } from "../features/vision";
 import { copyMatchMap, type MatchMap } from "../match-map";
-import type { SeatSnapshot } from "../projection";
+import type { SeatProjection, SeatSnapshot } from "../projection";
 
 const MAP_SERIALIZATION = Symbol("mapSerialization");
 const SETUP_IDENTITY = Symbol("setupIdentity");
@@ -106,6 +109,10 @@ export interface LogEntry {
 
 /** One match's, test's or replay's simulation. Kernels share no state. */
 export interface Kernel {
+  /** Derived capacity/availability check at the canonical shot handoff. */
+  canLaunch?: (definition: number, weapon: number) => boolean;
+  /** Presentation-only output from the completed tick; never read by gameplay systems. */
+  combatEvents?: CombatEvent[];
   /** Authoritative stock balances exist only for initialized normal matches. */
   economy?: ForceBanks;
   /** Completed-structure power capacity and brownout; values live in World. */
@@ -120,6 +127,9 @@ export interface Kernel {
   /** Capture completed state after advancing the tick, so scheduled grants match human snapshots. */
   captureObservations?: () => void;
   controllerPayload?: (seat: number, command: ControllerCommand) => unknown;
+  observationProjections?: ReadonlyMap<number, SeatProjection>;
+  bots?: BotSeats;
+  victory?: MatchVictory;
   readonly world: World;
   /** Copied, frozen static map input. Low-level kernel tests may omit a map. */
   readonly map: MatchMap | undefined;
@@ -211,6 +221,11 @@ export function stream(kernel: Kernel, name: string): Stream {
  * caller picks commands by target tick, so that is a bug; discard the kernel.
  */
 export function step(kernel: Kernel, inputs: readonly unknown[]): LogEntry[] {
+  if (kernel.victory?.ended) {
+    const entries = dispatch(kernel, inputs, "input");
+    kernel.log.push(...entries);
+    return entries;
+  }
   const queued = kernel.queued;
   kernel.queued = [];
   const entries: LogEntry[] = [];
@@ -223,7 +238,7 @@ export function step(kernel: Kernel, inputs: readonly unknown[]): LogEntry[] {
   kernel.log.push(...entries);
   kernel.tick++;
   kernel.captureObservations?.();
-  if (kernel.tick % CHECKPOINT_INTERVAL === 0)
+  if (kernel.tick % CHECKPOINT_INTERVAL === 0 || kernel.victory?.ended)
     kernel.checkpoints.push({ tick: kernel.tick, hash: checkpointHash(kernel) });
   return entries;
 }
@@ -259,6 +274,7 @@ export function checkpointHash(kernel: Kernel): string {
   kernel.movement?.hashInto(h);
   kernel.vision?.hashInto(h);
   kernel.visibility?.hashInto(h);
+  kernel.bots?.hashInto(h);
   return digest(h).hex;
 }
 
@@ -287,7 +303,13 @@ function dispatch(
   for (const command of commands) {
     const handler = kernel.handlers.get(command.type);
     // ponytail: reuses unknown_type for a type no registered feature handles; add a code if acks need to tell them apart.
-    const code = handler ? handler(kernel, command) : "unknown_type";
+    const code = kernel.victory?.ended
+      ? "match_ended"
+      : source === "input" && kernel.bots?.hasSeat(command.seat)
+        ? "no_grant"
+        : handler
+          ? handler(kernel, command)
+          : "unknown_type";
     if (code !== undefined) (accepted.get(command) as LogEntry).result = code;
   }
   return entries;
