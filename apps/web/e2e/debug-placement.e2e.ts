@@ -1,9 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { OfflineState, PlacementDiagnostic } from "../../../packages/client/src/worker";
 
-test("authoritative placement preview agrees with rotated commits and refreshes occupancy", async ({
-  page,
-}) => {
+async function openPlacement(page: Page, url = "/debug") {
   await page.addInitScript(() => {
     const OriginalWorker = window.Worker;
     window.Worker = class extends OriginalWorker {
@@ -21,7 +19,7 @@ test("authoritative placement preview agrees with rotated commits and refreshes 
       }
     };
   });
-  await page.goto("/debug");
+  await page.goto(url);
   const canvas = page.locator("#game");
   await expect(canvas).toHaveAttribute("data-session", "ready");
   const definitions = page.getByRole("listbox", { name: "Definition" });
@@ -34,6 +32,14 @@ test("authoritative placement preview agrees with rotated commits and refreshes 
   if (!bounds) throw new Error("Canvas missing");
   const x = bounds.x + bounds.width / 2,
     y = bounds.y + bounds.height / 2;
+  return { canvas, definitions, preview, result, diagnostic, state, x, y };
+}
+
+test("authoritative placement preview agrees with rotated refusals and camera changes", async ({
+  page,
+}) => {
+  const { canvas, definitions, preview, result, diagnostic, state, x, y } =
+    await openPlacement(page);
   await definitions.selectOption("core.structure:eastern-collective/shipyard");
   await page.mouse.move(x, y);
   for (const rotation of [0, 1, 2, 3]) {
@@ -58,8 +64,47 @@ test("authoritative placement preview agrees with rotated commits and refreshes 
   } finally {
     await page.keyboard.up("ArrowRight");
   }
+});
+
+test("shared extractor snaps to a material node, renders and refuses a second claim", async ({
+  page,
+}) => {
+  const { definitions, preview, result, diagnostic, state, x, y } = await openPlacement(
+    page,
+    "/debug?map=core.map%3Asandbox-resources",
+  );
+  await definitions.selectOption("core.structure:neutral/resource-extractor");
+  await page.mouse.move(x, y);
+  await expect(preview).toContainText("Allowed");
+  expect((await diagnostic()).cells?.map(({ x, y }) => [x, y])).toEqual([
+    [31, 31],
+    [32, 31],
+    [31, 32],
+    [32, 32],
+  ]);
+  await page.mouse.click(x, y);
+  await expect(result).toContainText("Spawned Resource Extractor");
+  await expect(page.getByLabel("Model status", { exact: true })).toContainText("Models ready · 1");
+  expect((await state()).snapshot.entities[0]).toMatchObject({
+    definition: "core.structure:neutral/resource-extractor",
+    x: 31 * 1024,
+    y: 31 * 1024,
+    health: 800,
+    maxHealth: 800,
+  });
+  await expect(preview).toContainText("blocked");
+  await page.mouse.click(x, y);
+  await expect(result).toContainText("placement_failed · blocked");
+  expect((await state()).snapshot.entities).toHaveLength(1);
+  await page.screenshot({ path: test.info().outputPath("extractor-node.png") });
+});
+
+test("authoritative placement commits refresh occupancy and reset on reload", async ({ page }) => {
+  const { canvas, definitions, preview, result, diagnostic, state, x, y } =
+    await openPlacement(page);
   await definitions.selectOption("core.structure:eastern-collective/radar-tower");
   await page.getByLabel("Rotation", { exact: true }).selectOption("0");
+  await page.mouse.move(x, y);
   await expect(preview).toContainText("Allowed");
   await page.screenshot({ path: test.info().outputPath("placement-allowed.png") });
   await page.mouse.click(x, y);
