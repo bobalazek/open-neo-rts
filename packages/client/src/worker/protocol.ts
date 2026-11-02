@@ -272,12 +272,31 @@ function isEntityPower(value: unknown): boolean {
   if (
     !isRecord(value) ||
     Object.getPrototypeOf(value) !== Object.prototype ||
-    Reflect.ownKeys(value).length !== 3
+    ![3, 5].includes(Reflect.ownKeys(value).length)
   )
     return false;
   const amount: unknown = Object.getOwnPropertyDescriptor(value, "amount")?.value;
   const enabled: unknown = Object.getOwnPropertyDescriptor(value, "enabled")?.value;
   const powered: unknown = Object.getOwnPropertyDescriptor(value, "powered")?.value;
+  const baseAmount: unknown = Object.getOwnPropertyDescriptor(value, "baseAmount")?.value;
+  const sources: unknown = Object.getOwnPropertyDescriptor(value, "sources")?.value;
+  if (
+    Reflect.ownKeys(value).length === 5 &&
+    (typeof baseAmount !== "number" ||
+      !Number.isInteger(baseAmount) ||
+      baseAmount < 1 ||
+      baseAmount > 500 ||
+      typeof amount !== "number" ||
+      amount < baseAmount ||
+      enabled !== true ||
+      powered !== true ||
+      !Array.isArray(sources) ||
+      sources.length < 1 ||
+      sources.length > 40 ||
+      new Set(sources).size !== sources.length ||
+      ![...sources].every((source) => typeof source === "string" && /^e[1-9][0-9]*$/.test(source)))
+  )
+    return false;
   return (
     typeof amount === "number" &&
     Number.isInteger(amount) &&
@@ -612,7 +631,7 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
           return false;
         return (
           event.projectile === undefined ||
-          ["instant", "bullet", "missile"].some((kind) => kind === event.projectile)
+          ["instant", "beam", "bullet", "missile"].some((kind) => kind === event.projectile)
         );
       })
     )
@@ -747,6 +766,9 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
             "constructionOrder",
             "production",
             "attackTarget",
+            "disabled",
+            "burning",
+            "productionSurge",
             "repair",
             "repairOrder",
             "deploy",
@@ -761,6 +783,23 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
     )
       return false;
     if (entity.constructionSite !== undefined && entity.constructionSite !== true) return false;
+    if (entity.disabled !== undefined && entity.disabled !== true) return false;
+    if (entity.burning !== undefined && entity.burning !== true) return false;
+    if (entity.productionSurge !== undefined) {
+      const surge = entity.productionSurge;
+      if (
+        snapshot.mode !== "controlled" ||
+        !isRecord(surge) ||
+        !exact(surge, ["id", "until", "readyAt", "perMille"]) ||
+        typeof surge.id !== "string" ||
+        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(surge.id) ||
+        !bounded(surge.until, 0xffffffff) ||
+        !bounded(surge.readyAt, 0xffffffff) ||
+        !bounded(surge.perMille, 2000) ||
+        Number(surge.perMille) < 1000
+      )
+        return false;
+    }
     if (entity.cargo !== undefined) {
       const cargo = entity.cargo;
       if (

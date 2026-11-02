@@ -56,7 +56,13 @@ export interface PresentedEntity {
   health: number;
   maxHealth: number;
   order: { type: "move" | "attackMove"; x: number; y: number } | null;
-  power?: { amount: number; enabled: boolean; powered: boolean };
+  power?: {
+    amount: number;
+    enabled: boolean;
+    powered: boolean;
+    baseAmount?: number;
+    sources?: readonly string[];
+  };
   extraction?: ExtractionSnapshot;
   harvesting?: HarvestSnapshot;
   constructionSite?: true;
@@ -84,6 +90,9 @@ export interface PresentedEntity {
     rally: { x: number; y: number } | null;
   };
   attackTarget?: string;
+  disabled?: true;
+  burning?: true;
+  productionSurge?: { id: string; until: number; readyAt: number; perMille: number };
 }
 export interface PresentedConstructionRequest {
   handle: string;
@@ -225,7 +234,12 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
             ? world.get(id, AttackOrder, "target")
             : 0;
         const deployment = kernel.unitModes?.snapshot(id);
+        const surge = permits(force, "commander.abilities")
+          ? kernel.productionSurges?.snapshot(id)
+          : undefined;
+        const powerDetails = inspectPower ? kernel.power?.details(id) : undefined;
         entities.push({
+          ...(surge && { productionSurge: surge }),
           ...(controlled &&
             kernel.transport?.snapshot(id) && { cargo: kernel.transport.snapshot(id) }),
           ...(deployment && {
@@ -242,6 +256,8 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           y: world.get(id, Transform, "y"),
           facing: world.get(id, Transform, "facing"),
           health: world.get(id, Health, "current"),
+          ...(kernel.disabled?.(id) && { disabled: true }),
+          ...(kernel.burning?.(id) && { burning: true }),
           maxHealth: definition.health,
           ...(inspectRepair &&
             world.has(id, RepairCredit) && {
@@ -336,7 +352,11 @@ export function createProjection(setup: MatchSetup, seat: number, mode: Projecti
           ...(kernel.power &&
             inspectPower && {
               power: {
-                amount: world.get(id, StructurePower, "amount"),
+                amount: powerDetails?.amount ?? world.get(id, StructurePower, "amount"),
+                ...(powerDetails?.sources.length && {
+                  baseAmount: powerDetails.baseAmount,
+                  sources: powerDetails.sources.map(handleOf),
+                }),
                 enabled: world.get(id, StructurePower, "enabled") === 1,
                 powered: kernel.power.powered(id),
               },

@@ -86,6 +86,73 @@ function pack(
 const unitId = (name: string) => `core.unit:eastern-collective/${name}`;
 const structureId = (name: string) => `core.structure:eastern-collective/${name}`;
 
+test("Force production Surge requires explicit scope and a single bounded supported effect", () => {
+  const ability = {
+    ...headquarters.abilities[0]!,
+    effects: headquarters.abilities[0]!.effects.map((effect) => {
+      const { scope: _scope, ...unscoped } = effect;
+      return unscoped;
+    }),
+  };
+  const compile = (value: Data) =>
+    compileGameplayCatalog(
+      resolvePacks(
+        [
+          pack(
+            "core",
+            roster.map((definition) =>
+              definition === headquarters
+                ? {
+                    ...headquarters,
+                    abilities: [value],
+                    productionReward: { resource: "industrial-capacity", amount: 1, cap: 100 },
+                  }
+                : definition,
+            ),
+          ),
+        ],
+        "0.1.0",
+      ),
+    ).definitions.find((definition) => definition.id === structureId("command-center"));
+  expect(compile(ability)?.productionSurge).toBeUndefined();
+  const effect = { ...ability.effects[0], scope: "force" };
+  const supported = { ...ability, effects: [effect] };
+  expect(compile(supported)).toMatchObject({
+    productionSurge: {
+      id: "production-surge",
+      perMille: 1500,
+      durationTicks: 400,
+      cooldownTicks: 2400,
+      cost: { "industrial-capacity": 20 },
+    },
+    productionReward: { resource: "industrial-capacity", amount: 1, cap: 100 },
+  });
+  for (const invalid of [
+    { ...supported, target: "point" },
+    { ...supported, effects: [effect, effect] },
+    { ...supported, effects: [{ ...effect, percent: 201 }] },
+    { ...supported, effects: [{ ...effect, duration: 0 }] },
+    { ...supported, effects: [{ ...effect, amount: 1 }] },
+    { ...supported, autoCast: true },
+  ])
+    expect(() => compile(invalid)).toThrow();
+  const issues: { path: string; message: string }[] = [];
+  definitionSchema.check(
+    {
+      id: "structure:fixture/producer",
+      health: 100,
+      speed: 0,
+      turnRate: 0,
+      footprint: [1, 1],
+      power: 20,
+      productionReward: { resource: "power", amount: 1, cap: 100 },
+    },
+    "$",
+    issues,
+  );
+  expect(issues.length).toBeGreaterThan(0);
+});
+
 test("authored deployed passenger fire compiles as a bounded transport capability", () => {
   const edited = roster.map((definition) =>
     definition === apc
@@ -107,7 +174,7 @@ test("authored deployed passenger fire compiles as a bounded transport capabilit
     compileGameplayCatalog(resolvePacks([pack()], "0.1.0")).definitions.find(
       (definition) => definition.id === unitId("metamorphic-apc"),
     )?.transportFireWhileDeployed,
-  ).toBeUndefined();
+  ).toBe(true);
   expect(() =>
     compileGameplayCatalog(
       resolvePacks(
@@ -274,6 +341,14 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
     ],
   });
   expect(definitions.get(structureId("command-center"))).toMatchObject({
+    productionReward: { resource: "industrial-capacity", amount: 1, cap: 100 },
+    productionSurge: {
+      id: "production-surge",
+      perMille: 1500,
+      durationTicks: 400,
+      cooldownTicks: 2400,
+      cost: { "industrial-capacity": 20 },
+    },
     construction: null,
     power: 20,
     produces: [unitId("field-technician")],
@@ -286,6 +361,13 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
       },
     ],
   });
+  for (const name of ["command-center", "barracks-complex", "war-factory"])
+    expect(definitions.get(structureId(name))?.productionReward).toEqual({
+      resource: "industrial-capacity",
+      amount: 1,
+      cap: 100,
+    });
+  expect(definitions.get(structureId("supply-depot"))?.productionReward).toBeUndefined();
   expect(definitions.get("core.structure:neutral/resource-extractor")).toMatchObject({
     construction: { cost: { credits: 800 }, buildTicks: 400 },
     extraction: {
@@ -333,6 +415,9 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
   expect(definitions.get(structureId("industrial-reactor"))?.adjacency).toEqual([
     { tags: ["power"], radiusSubcells: 1024, stat: "power", perMille: 1100, maxSources: 3 },
   ]);
+  expect(definitions.get(structureId("industrial-reactor"))?.powerAdjacency).toEqual([
+    { tags: ["power"], radiusSubcells: 1024, perMille: 1100, maxSources: 3 },
+  ]);
   expect(definitions.get(unitId("rocket-trooper"))?.weapons[0]?.projectile).toMatchObject({
     speedSubcellsPerTick: 717,
     turnAnglePerTick: 1092,
@@ -340,6 +425,7 @@ test("compiles the authored tier-1 roster once without changing frozen human-uni
     interceptable: true,
   });
   expect(definitions.get(unitId("metamorphic-apc"))?.transportSlots).toBe(5);
+  expect(definitions.get(unitId("metamorphic-apc"))?.transportFireWhileDeployed).toBe(true);
   expect(dragon?.deployMode).toMatchObject({
     id: "siege-mode",
     cooldownTicks: 60,

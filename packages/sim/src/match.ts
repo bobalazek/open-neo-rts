@@ -1,7 +1,10 @@
 import type { Issue } from "@open-neo-rts/content";
 import type { Grant } from "./commands";
 import { initializeUnitModes } from "./features/abilities";
+import { initializeProductionSurges } from "./features/abilities/production-surge";
 import { combatFeature } from "./features/combat";
+import { initializeBurn } from "./features/combat/burn";
+import { initializeDisable } from "./features/combat/disable";
 import {
   constructionFeature,
   constructionWorkFeature,
@@ -48,7 +51,7 @@ export {
 } from "./match-map";
 
 /** Bump whenever simulation outcomes change. */
-export const SIM_VERSION = 36;
+export const SIM_VERSION = 44;
 
 /** Map-aware setup; definitions are an ordered table addressed by their unique IDs. */
 export interface MatchSetup {
@@ -91,6 +94,22 @@ export function createMatch(setup: MatchSetup): Kernel {
       }),
       ...(definition.resistPerMille && {
         resistPerMille: Object.freeze({ ...definition.resistPerMille }),
+      }),
+      ...(definition.powerAdjacency && {
+        powerAdjacency: Object.freeze(
+          definition.powerAdjacency.map((rule) =>
+            Object.freeze({ ...rule, tags: Object.freeze([...rule.tags]) }),
+          ),
+        ),
+      }),
+      ...(definition.productionReward && {
+        productionReward: Object.freeze({ ...definition.productionReward }),
+      }),
+      ...(definition.productionSurge && {
+        productionSurge: Object.freeze({
+          ...definition.productionSurge,
+          cost: Object.freeze({ ...definition.productionSurge.cost }),
+        }),
       }),
       ...(definition.footprint && {
         footprint: Object.freeze([...definition.footprint]) as readonly [number, number],
@@ -155,11 +174,13 @@ export function createMatch(setup: MatchSetup): Kernel {
     setup.forces.map((f) => f.index),
   );
   register(kernel, movementFeature({ ...setup, definitions }));
-  if (setup.normal) initializeForcePower(kernel, setup.forces, setup.grants);
+  if (setup.normal) initializeDisable(kernel, definitions);
+  if (setup.normal) initializeForcePower(kernel, setup.forces, setup.grants, definitions);
   initializeNormalMatch(kernel, { ...setup, definitions });
   if (setup.normal) initializeUnitModes(kernel, { ...setup, definitions });
   if (setup.normal) initializeTransports(kernel, { ...setup, definitions });
   if (setup.normal) initializeForceBanks(kernel, setup.normal.forces, setup.grants);
+  if (setup.normal) initializeProductionSurges(kernel, { ...setup, definitions });
   initializeStatistics(kernel, setup);
   if (setup.normal) initializeExtraction(kernel, definitions);
   if (setup.normal) initializeOre(kernel);
@@ -168,6 +189,7 @@ export function createMatch(setup: MatchSetup): Kernel {
   if (setup.normal) register(kernel, structureRepairFeature({ ...setup, definitions }));
   if (setup.normal) register(kernel, combatFeature({ ...setup, definitions }));
   if (setup.normal) initializeProjectiles(kernel, { ...setup, definitions });
+  if (setup.normal) initializeBurn(kernel, definitions);
   if (setup.normal) register(kernel, productionFeature({ ...setup, definitions }));
   if (setup.normal) initializeHarvesting(kernel, { definitions, grants: setup.grants });
   if (setup.normal) initializeVision(kernel, { ...setup, definitions });

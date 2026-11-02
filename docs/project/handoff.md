@@ -3,6 +3,11 @@
 Snapshot on 2026-11-02. Continue the active roadmap goal; all phases are not complete.
 Use [tasks](./tasks.md) and the [phase-2 plan](./phases/2.md).
 
+Current main uses SIM40 through PR #217, including Siege/Bunker modes, APC
+transport/passenger fire, improved bot goals, EMP and attached burn/beam weapons.
+SIM41 reactor adjacency is the next candidate below. This is functional
+phase-2 progress, not all-phases completion.
+
 ## Working direction
 
 The owner [delegates provisional gameplay choices](./decisions/2026-11-02-provisional-implementation-autonomy.md): choose a coherent fit, record it and implement without routine approval questions. Preserve accepted content/earlier choices. Batch checks at feature boundaries. Commit/push/merge are authorized; merge reviewed finished work after green CI. Never cancel unfinished agents because other work finishes.
@@ -47,14 +52,107 @@ Seed 1 capped at 30,000 ticks with no winner and reproducible hash e9cbaa12f14aa
 
 Core independent review accepted grants/atomic money, all movement entry points, delayed projectile bonus/current armour, private cooldown copies and replay. Both slices passed independent review and fix/typecheck/test/build/content checks; normal goldens become 99f77ed61a69f942 / 85b27d7835d79283, debug unchanged. The authored activation's real-catalog worker/HUD Chromium proof passed in 2.2 seconds: mixed deploy, visible ability names, cooldown, move/attack-move immobility, contextual D pack, resumed motion and terminal replay verification. Only the test fixture expands starting kits; its renderer callbacks are stubbed, so this is not transformation/visual proof. Current validated identities: gameplay 5dd7fff073575ff9, cosmetic 6f8bfdba214a6b60; 137 definitions/833 assets. All six jobs passed in [CI 41504706792](https://github.com/bobalazek/open-neo-rts/actions/runs/41504706792) at 6474e55eb983071bd0404aa8737a126708a792df. After squash rebasing, production/tests match that candidate exactly; only handoff docs differ. Authored transformation playback, disable integration and APC cargo/passenger fire remain tracked work.
 
-## Transport delivery candidate
+## Delivered ground transport
 
 `/tmp/neo-apc-transport`, branch `codex/apc-transport`, contains committed SIM35 task 2-44a code rebased onto merged mode main d24318b327c5df0b5e496fb9113f6f7082165a3e. It adds same-Force foot boarding/reservations, removed spatial presence with retained identity/health/population, private copied manifests, legal local unload and ground-death ejection, normal worker routing and Board/U HUD wiring. Ground capacity uses the authored five APC slots; no production starting kit, base balance or model bytes change. Exit search is bounded and cannot cross cliffs/static blockers. Normal blocked unload retains cargo; blocked emergency cargo records actual own loss without a fabricated public exit/death marker.
 
 Independent review accepted the bounded lifecycle after concrete fixes for delayed direct-target crashes, loaded-builder construction payment, mid-cell boarding, retired-carrier approach crashes, stale movement failures and hidden-cargo death-event leakage. Exact probes remain `/tmp/neo-transport-{spatial,builder,retired-carrier,old-failure}-review.ts` with before/after logs. Permanent regressions genuinely failed before correction; final transport cases are seven tests/57 assertions, plus strict private wire validation. Motion reset is checked before the automatic movement baseline refresh. Original-catalog worker/HUD proof passed in 2.7 seconds: three Collective Soldiers/two Field Technicians board into five slots and U unload restores all five. The fixture stubs renderer picking; it is not visual proof. Its two harness corrections preserve behavior: use the existing acceptance text and await the actual cargo snapshot rather than an immediately busy-disabled button.
 
-Final fix/typecheck/test/build/content validation passed; 137 definitions/833 assets, identities unchanged from SIM34. Debug and minimal normal fixture goldens remain unchanged from the mode batch. The source is committed and reviewed; assembled CI and merging remain pending, so check GitHub before claiming it released. Continue with Bunker passenger fire (2-44b), transformation visuals/disable integration (2-43c) and the remaining phase-2 tasks. All phases remain incomplete.
+Final fix/typecheck/test/build/content validation passed; 137 definitions/833 assets, identities unchanged from SIM34. Debug and minimal normal fixture goldens remain unchanged from the mode batch. All six jobs passed in [CI 41508558546](https://github.com/bobalazek/open-neo-rts/actions/runs/41508558546) at 814401c667a568fedab63723bc45720836c15b69; PR #212 merged at 96ae77b1feaa5e6657bc1a902efe4f8876e193ec with an identical source tree. Transformation visuals/disable integration (2-43c) and the remaining phase-2 tasks stay open.
+
+## Passenger-fire delivery candidate
+
+`/tmp/neo-bunker-fire` holds the faction child `codex/eastern-collective-passenger-fire` after engine PR #213 (`codex/bunker-fire`, rebased head 3decacd99b402aba2fce12b4d54090c19398106b; matching engine worktree `/tmp/neo-bunker-core`). The engine adds strict raw/compiled/runtime `transport.fireWhileDeployed` capability and owner-only cargo firing state. SIM36 snapshots effective shot range alongside passenger weapon/bonus, while the physical carrier owns trace exemptions/public effects. Loaded infantry keep private aim/reload, gain no spatial presence/sight/work and use current Force sight. Carrier attack/stop, packing and release cannot reset reloads or retain a stale burst. Ground-only metadata without a deploy mode is rejected. The faction child uses SIM37 and enables the flag only on the original APC; no weapon/base number, production kit or asset bytes change.
+
+Engine and activation passed independent bounded review. New regressions cover own weapon range/damage versus carrier bonuses, packed/unload reload retention, sight/privacy, private forward aim, stop/burst cancellation, in-flight persistence after carrier death and a real normal-start-kit mounted-combat terminal replay. The latter initially assumed the unarmed APC would be auto-targeted; `/tmp/neo-bunker-record-diagnosis.log` instead proved existing threat priority correctly selected the armed foot actor, reducing its health to 90 while leaving the unarmed carrier at 600. The final assertion preserves that specific behavior and full record verification. Invalid-capability compiler fixtures include their actual factory reference so they reach the intended validation boundary.
+
+All three original-catalog worker/HUD Chromium journeys passed together in 10.0s. The final original Rocket Trooper proof took 2.3s: a test-only unarmed-builder/APC/Rocket kit, nearby opponent spawn, fogOff and friendlyFireOff on original Training Grounds terrain isolate mounted damage at a measured distance greater than 5 and at most 6 cells. Other own armed spatial actors are explicitly outside their weapon range of the target. The APC gun has range 5; the actual rocket has range 6/forward aim/missile flight. The infantry remains private cargo, real HQ health drops, and the terminal input record verifies in Bun. The fixture stubs renderer picking and is not physical-port or transformation visual proof. Normal production starting kits are unchanged.
+
+Core and faction fix/typecheck/test/build/content validation passed, including E2E types and actual HUD/worker proof. Normal SIM36/37 fixture goldens are 9746ecdd001b941e / eaa0d73245fde878; debug hashes are unchanged. The faction catalog validates 137 definitions/833 assets with gameplay identity 150253204c4e8317 and cosmetic identity 280dee8252ffcbb1. All six jobs passed in [CI 41513517622](https://github.com/bobalazek/open-neo-rts/actions/runs/41513517622) at 3806b5826695b36fe978d824298fe6e20e31c482. PRs #213 and #214 merged; main acaadc2ec868e9fb92512f188b6f85a324c71c91 has an identical source tree.
+
+## Bot goal progress, SIM38
+
+The reproduced SIM32 seed-1 army reversed course when its fixed goal timer expired before arrival. SIM38 adds a travel allowance using copied healthy-unit positions/public authored speeds, retains visible assaults while observed health falls, and prefers unexplored scouting samples. Independent review accepted the bounded correction. Focused policy/host regressions and repository fix/typecheck/test/build/content checks passed; no-bot goldens and catalog identities remain unchanged. [Decision and reproduction](./decisions/2026-11-02-provisional-bot-goal-deadlines.md).
+
+The actual SIM38 seed-1 double trial still caps at 30,000 ticks, reproducibly at 4e76032fcf210ed8. Preserve `/tmp/neo-ai-qualification-sim38-seed1-20261102` and `/tmp/neo-ai-qualification-sim38-seed1.log`. This fixes specific goal defects, not full-match competence. Investigate its terminal state before another large batch. Next work also includes non-damage effects, transformation/disable integration and industrial/veterancy signatures; then complete persistence/replay/audio/help/content tools and later phases. All phases remain incomplete.
+
+Continuation reproduced that exact 30,000-tick state, then naturally ended at tick 41,325, team 0, hash 8866ce860bf17bb5. The actual actors had clear fire lines and live reloads; they were still fighting, not stuck on attack movement. The persistent runner confirmed the complete seed-1 outcome twice. The three-seed, 60,000-tick-bound batch at `/tmp/neo-ai-qualification-sim38-60000-20261102` finished successfully: seed 2 tick 40,614/team 0/hash 02ce0ad66e21aa3c; seed 3 tick 29,913/team 1/hash 9b741a2e3357ac40. Every complete outcome reproduced twice. Preserve the companion log `/tmp/neo-ai-qualification-sim38-60000.log`. Two games exceed the 10–25-minute target, and this does not replace 20-game or human acceptance. PR #215 merged at e5a17126a7c7778b8de8836a3ebbd33dd90a3430 after all six jobs passed in [CI 41518625244](https://github.com/bobalazek/open-neo-rts/actions/runs/41518625244); source matches the qualified edcbbef candidate exactly.
+
+## EMP warheads, SIM39 merged
+
+`/tmp/neo-timed-effects`, branch `codex/timed-warhead-effects`, implements 2-15b1 without changing original content. The earlier projectile admission rejected an entire mixed damage/disable weapon; Tesla damage now applies along with its authored timed disable. [Contract](./decisions/2026-11-02-provisional-disable-warheads.md). Integration covers movement, weapons, power/production/extraction, harvesting, mechanical builder work, mode commands and cargo operations. Foot infantry is immune; deployed cargo weapons pause with their carrier. Public projected state contains a flag, not the deadline. Existing mode state, cargo identity, orders, manual power, paid progress and reload time survive.
+
+Focused checks pass, including mixed impacts, delay/geometry/friendly fire, resistance/refresh, paused routes/work, cargo, strict wire data and replay from starting kits. Independent review found and verified closure of lost mounted attack orders and reset partial unloading work. Preserved probes `/tmp/neo-emp-order-review.ts` and `/tmp/neo-emp-dock-review.ts` now prove the original target remains assigned during EMP and 8 completed unload ticks remain intact. Repository fix/typecheck/test/build/content checks passed. All four original-catalog worker/HUD Chromium journeys passed together in 10.4 seconds, including original Tesla damage/EMP, selected status, authored expiry and terminal replay verification. Fixtures use permitted commands and test-only kits/nearby spawns/fogOff; renderer picking is stubbed. Original content and production kits are unchanged. All six jobs passed in [CI 41521727215](https://github.com/bobalazek/open-neo-rts/actions/runs/41521727215) at f6a892d2349f0cbff79bcfef0a46dab87284be17. PR #216 merged at da91304c67e8d87d880fbc3860069ae6f7f79d9c with an identical source tree.
+
+The SIM39 20-seed double-trial batch is running from that fixed source: `/tmp/neo-ai-qualification-sim39-60000-20261102`, log `/tmp/neo-ai-qualification-sim39-60000.log`, revision companion `/tmp/neo-ai-qualification-sim39-source.txt`. Seeds 1 and 2 have completed reproducibly at ticks 41,325 and 40,614 (hashes ad10c77553032200 and e9b6b829ea3fa086). Preserve completed inputs/results and continue the existing process rather than overwrite or rerun it. These are SIM39 checks, not future SIM40 goldens or 20-game acceptance yet.
+
+## Attached burn and beam delivery, SIM40 merged
+
+`/tmp/neo-burn-effects`, branch `codex/burn-warheads`, implements 2-15b2a. The original Flame Tank's 5-DPS/3-second attached burn uses integer carry, bounded strongest-source refresh and actual shared damage/loss counters. Fire persists aboard; dead cargo receives no invented spatial event and cannot be revived by simultaneous emergency ejection. [Contract](./decisions/2026-11-02-provisional-burn-warheads.md). Instantaneous beam delivery uses current target poses, not ballistic lead. Public flags/HUD and strict beam events are connected; continuous flame meshes and persistent ground patches remain presentation/effect work.
+
+Focused cases and types passed. Independent review reproduced and verified closure of a moving-target beam lead defect; `/tmp/neo-burn-beam-review.ts` now gives identical actual instant/beam contacts, damage and burn. The permanent regression covers absent/positive unused beam speed metadata. Final fix/typecheck/test/build/content checks passed, with unchanged catalog identities and no-bot goldens. All five original-catalog worker/HUD Chromium journeys passed together in 13.1 seconds, including original Flame Tank damage/burn, replacement targeting to prevent refresh, authored expiry and Bun terminal replay verification. Renderer picking remains stubbed, not visual flame proof. Bounded independent review accepted this slice. All six jobs passed in [CI 41523975284](https://github.com/bobalazek/open-neo-rts/actions/runs/41523975284) at 440adacd1d3307d95ec4c12b92a8ec47f37976a6. PR #217 merged at 0436e6a33090b68440c8a73bb34d50bb7549cf9b with an identical source tree.
+
+## Reactor adjacency, SIM41 merged
+
+`/tmp/neo-reactor-adjacency`, branch `codex/reactor-adjacency`, implements 2-45a from existing reactor data, without content/asset/balance edits. Integer runtime metadata preserves copied tags and power adjacency; the old debug scenario metadata expectations were updated by hand for retained tags. [Contract](./decisions/2026-11-02-provisional-power-adjacency.md). Same-Force living completed enabled sources contribute bounded additive bonuses over base power using rotated footprint edges, never boosted neighbours' output. Current off/EMP/death/ownership changes recompute links. Economic-only source handles and base/effective output are copied to snapshots/observations and the HUD.
+
+Independent review found and verified closure of four issues: rounded low output remains valid; sparse wire source arrays reject; cached observations cannot share mutable source arrays; unfinished construction shows zero operational power without a false brownout. Probes `/tmp/neo-adjacency-wire-review.ts` and `/tmp/neo-adjacency-observation-review.ts` are preserved. Final fix/typecheck/test/build/content and all six original-catalog worker/HUD Chromium journeys passed (16.4 seconds). The original-reactor journey builds two paid sites through real builders, checks unfinished output 0 and completed totals 160/328, toggles off/on and verifies 3200 remaining credits plus a terminal replay in Bun. Test-only starting units/fogOff and stubbed renderer picking are not physical animation proof. All six jobs passed CI 41527694981 at 2edcfa215304218f7315fea88bd3e45d29686ed6. PR #218 merged at e75de9f5d9bf95bbad29a73c0682bde2d69f2355 with an identical source tree. Industrial-capacity activation and later effects/persistence remain open.
+
+SIM39's fixed-source qualification continues: five of the first seven seeds ended naturally; seeds 6 and 7 reproducibly capped at 60,000 ticks (3b32deddbd70cb4c / 86876559065185a1). Preserve all results and keep the existing 20-seed process running. A separate exact seed-6 forensic replay is running from `/tmp/neo-ai-stall-sim39-seed6.ts` into `/tmp/neo-ai-stall-sim39-seed6` (log `/tmp/neo-ai-stall-sim39-seed6.log`). Its first assertion must match the preserved source/hash before any diagnosis; the new modifier features do not count as a bot stall fix.
+
+## Lost-base retreat, SIM42 merged
+
+The seed-6 forensic replay finished and exactly matched tick 60,000/hash 3b32deddbd70cb4c before saving its artifacts. Force 0 had only 11 wounded combat units, all retreating, mostly at the southwest border; its completed base and economy were gone. `baseOf` used its first moving survivor as the retreat anchor, pushing the army farther toward the corner. Force 1 still had a base and 20 nonretreating attackers. Preserve the terminal/world/movement dump and frozen SIM39 source.
+
+`/tmp/neo-bot-retreat-base`, branch `codex/bot-retreat-base`, fixes this using copied own observations: a completed HQ then another completed own structure anchors base work; without a completed structure there is no retreat/reserve to a mobile actor, so all survivors pursue permitted goals. Wounded no-base survivors also contribute to the existing travel lease. Existing home-base retreat thresholds/hysteresis stay unchanged. [Decision](./decisions/2026-11-02-bot-retreat-base.md). Three new policy regressions failed before the fix. Focused policy/host cases (18 cases/257 assertions), independent review and fix/typecheck/test/build/content checks passed. No-bot goldens/catalog identities are unchanged. No new balance, healing, vision, injected orders/income or surrender behavior is added.
+
+Actual SIM42 seed 6 ended naturally twice at tick 51,858/team 1/hash a86101ee1c6071cd. Preserve `/tmp/neo-ai-qualification-sim42-seed6-20261102` and its companion log/source. This exceeds the duration target and is not 20-game/human acceptance. PR #219 merged at 612ac573cb754992200f1b64e96951352c7dc370; its tree equals reviewed 95989e and rebased bfa3c9e. Hosted CI 41529960444/41531820481 could not start any steps because account payments/spending limits blocked runners. Local exact-source checks passed 16 Chromium/WebKit cases, including all goldens, six authored worker/HUD journeys and skirmish setup/retry. Firefox could not launch on this Mac (profile folder error); do not report it green. Preserve owner servers on 4320/4318; the isolated 4369 test server ended normally.
 
 Continue non-damage effects, wreck/salvage/lifecycle presentation, required tier-1 modes/transport/industrial bonuses/veterancy and complete orders; then validated save/restore/replay, audio/help/content tools and exit evidence. Individual World/bot restore is not a complete save. Full replay files/viewer, per-type/APM/history and a real human-versus-bot completion remain open. Phase 2 and phases 3–5 are not complete.
 
 Routes: `/`, `/settings`, `/skirmish`, `/match`, `/debug`, `/debug?terrain=1`; legacy `/?map=...` remains. CI pulls original core LFS bytes for actual identity. Never replace assets with pointers/synthetic identity bytes; incomplete installs preserve Home/debug and refuse Start.
+
+## Industrial production engine, SIM43 merged
+
+`/tmp/neo-industrial-surge`, branch `codex/industrial-surge-engine`, delivers 2-45b: capped rewards only after paid legal unit output; explicit Force-scoped Surge compilation; atomic current-Commander activation; canonical Force effect/cooldown surviving provider loss; exact 1500/750/0 production rates retaining work fractions. Commander-only handles/private cooldown do not reveal banks or production. Selected HUD uses the authored name/cost, cooldown and duration. [Contract](./decisions/2026-11-02-provisional-industrial-surge.md). Original catalog is intentionally inactive until the separate faction task 2-45c. No free mode-toggle cost changes.
+
+Repository fix/typecheck/test/build/content checks pass; original catalog identities and no-bot goldens remain unchanged. Independent review reproduced and closed the boosted-brownout label error: preserve base power rate500 for status while actual work is750. The permanent regression and `/tmp/neo-surge-brownout-review.ts` both pass. Review accepted the bounded engine. PR #220 merged at ad13de2bb0fbf41520d158ef81fd4b68e30a04ca with an identical tree to reviewed 4e32441. Hosted CI remains unavailable because of account billing/spending limits.
+
+## Authored industrial activation, SIM44 candidate
+
+`/tmp/neo-industrial-activation`, branch `codex/industrial-surge-content`,
+activates the original headquarters Surge Force scope and provisional 1-IC,
+cap-100 rewards on the Command Center, Barracks Complex and War Factory.
+Skirmish/CLI seats receive Commander permission; the basic bot does not yet
+spend capacity. Base prices, starting kits, assets, weapon values and approved
+free mode costs are preserved. The raw converter accepts JSON-inferred strings
+and still validates the resulting reward resource/bounds. The static debug
+scenario's War Factory metadata was updated by hand.
+
+Minimal normal fixture goldens are now 8a7d7a02533ce677/c6280e498456066f because
+canonical startup identity includes the new headquarters reward metadata;
+debug digests stay unchanged. The actual catalog validates 137 definitions and
+833 assets: gameplay 97ddd2a140545413, cosmetic 8c190e7bcead16ad. Cosmetic
+identity includes whole definition JSON.
+
+Final fix/typecheck/test/build/content checks pass. All seven original-catalog
+worker/HUD Chromium journeys passed together in 30.3 seconds. The new one
+builds a paid Barracks Complex with actual builders, trains 20 original
+100-credit infantry through legal exits/rally, verifies 2500 credits/20 IC,
+queues two more for 2300 credits, clicks authored Surge and verifies payment
+to 0 IC plus exact 1500 work. Expiry leaves 2 IC; surrender and terminal Bun
+replay reproduce the final hash. No IC injection or substituted content
+numbers. Test-only kits/fogOff and stubbed renderer picking remain explicit;
+physical transformation/flame animations are not proved. Independent bounded
+activation review accepted. Browser cooldown metadata is checked, but its
+post-expiry disabled button is also unfunded; engine cases isolate cooldown
+refusal. Hosted CI still cannot start because of account billing/spending
+limits. Local Firefox remains unavailable because of its profile launch error.
+
+The fixed-source SIM39 qualification is still running; through seed 13, nine
+matches ended naturally and four reproducibly capped (6, 7, 10, 12). Preserve
+that batch/source/log; historical SIM39 outcomes are not SIM44 acceptance.
+All phases remain incomplete. Next functional work includes veterancy,
+remaining effects, mode/door/wreck presentation and complete persistence/replay,
+then the remaining roadmap phases. Do not restart FPS/native-key profiling or
+ask routine approval questions.

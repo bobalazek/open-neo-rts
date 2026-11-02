@@ -4,9 +4,13 @@ import { createMatch, type MatchSetup } from "../../match";
 import { createProjection } from "../../projection";
 import { createMatchRecord, verifyMatchRecord } from "../../snapshots";
 import { flatMap } from "../../testing/maps";
-import { WeaponState } from "../combat";
+import { AttackOrder, WeaponState } from "../combat";
+import { initializeBurn } from "../combat/burn";
+import { applyWarhead } from "../combat/damage";
+import { Disabled } from "../combat/disable";
 import { MoveIntent, MovementFailure } from "../movement";
 import { CombatMotion, PendingImpact, Projectile } from "../projectiles";
+import { ForceStatistics } from "../victory/statistics";
 import { type Definition, Health, OwnerForce, spawnEntity, Template, Transform } from ".";
 import { Boarding, Cargo } from "./transport";
 
@@ -337,7 +341,12 @@ test("a carrier dying during approach cancels its reservation and stale numeric 
   expect(command("unit.unload", { entity: apc })).toBe("bad_payload");
 });
 
-function bunkerFixture(fog: "off" | "standard" = "off", bullet = false, arrange = true) {
+function bunkerFixture(
+  fog: "off" | "standard" = "off",
+  bullet = false,
+  arrange = true,
+  emp = false,
+) {
   const f = fixture((definitions) => {
     definitions[1]!.armor = "infantry";
     definitions[1]!.visionSubcells = 20 * 1024;
@@ -350,7 +359,10 @@ function bunkerFixture(fog: "off" | "standard" = "off", bullet = false, arrange 
         projectile: bullet
           ? { kind: "bullet", speedSubcellsPerTick: 256, blockedBy: ["units", "structures"] }
           : { kind: "instant", blockedBy: ["units", "structures"] },
-        warheads: [{ type: "damage", amount: 10, tags: [] }],
+        warheads: [
+          { type: "damage", amount: 10, tags: [] },
+          ...(emp ? [{ type: "disable", durationTicks: 20, tags: ["emp"] }] : []),
+        ],
       },
     ];
     definitions[2]!.deployMode = {
@@ -424,6 +436,38 @@ test("deployed cargo uses its own range/damage and keeps reload across pack and 
   expect(world.get(enemy, Health, "current")).toBe(590);
   step(kernel, []);
   expect(world.get(enemy, Health, "current")).toBe(580);
+});
+
+test("EMP pauses mounted weapons and mode/cargo actions, retaining cargo and elapsed reload", () => {
+  const { kernel, world, apc, infantry, enemy, command, position } = bunkerFixture(
+    "off",
+    false,
+    true,
+    true,
+  );
+  expect(command("unit.load", { entity: apc, entities: [infantry] })).toBe("accepted");
+  expect(command("unit.deploy", { entities: [apc] })).toBe("accepted");
+  position(enemy, 14 * 1024, 12 * 1024 + 512);
+  expect(command("unit.attack", { entities: [apc], entity: enemy })).toBe("accepted");
+  const state = world
+    .query(WeaponState)
+    .find((id) => world.get(id, WeaponState, "shooter") === infantry)!;
+  const reloadAt = world.get(state, WeaponState, "reloadAt");
+  world.add(apc, Disabled, { until: kernel.tick + 120 });
+  expect(command("unit.deploy", { entities: [apc] })).toBe("immobile");
+  expect(command("unit.unload", { entity: apc })).toBe("immobile");
+  expect(kernel.transport?.snapshot(apc)?.firing).toBe(false);
+  const health = world.get(enemy, Health, "current");
+  expect(world.get(apc, AttackOrder, "target")).toBe(enemy);
+  for (let i = 0; i < 118; i++) step(kernel, []);
+  expect(world.has(infantry, Cargo)).toBe(true);
+  expect(world.has(infantry, Transform)).toBe(false);
+  expect(world.get(state, WeaponState, "reloadAt")).toBe(reloadAt);
+  expect(world.get(enemy, Health, "current")).toBe(health);
+  expect(world.get(apc, AttackOrder, "target")).toBe(enemy);
+  step(kernel, []);
+  expect(kernel.unitModes?.snapshot(apc)?.active).toBe(true);
+  expect(world.get(enemy, Health, "current")).toBe(health - 10);
 });
 
 test("cargo never contributes sight and firing effects identify only the carrier", () => {
@@ -572,4 +616,57 @@ test("a terminal record reproduces real boarding, travel and mounted combat from
   expect(command("match.surrender", { force: 0 })).toBe("accepted");
   const record = createMatchRecord(kernel, setup);
   expect(verifyMatchRecord(record)).toMatchObject({ tick: record.tick, hash: record.hash });
+});
+
+test("an attached burn persists aboard and simultaneous carrier death cannot revive or expose dead cargo", () => {
+  const { setup, kernel, world, apc, infantry, command } = bunkerFixture();
+  const weapon = {
+    id: "fire",
+    targets: ["ground"],
+    rangeSubcells: [0, 1024] as const,
+    reloadTicks: 20,
+    projectile: { kind: "beam" },
+    warheads: [{ type: "burn", amountPerSecond: 20, durationTicks: 20, tags: ["fire"] }],
+  };
+  initializeBurn(
+    kernel,
+    setup.definitions.map((definition, index) =>
+      index === 1 ? { ...definition, weapons: [weapon] } : definition,
+    ),
+  );
+  world.set(infantry, Health, "current", 2);
+  applyWarhead(
+    kernel,
+    setup.definitions,
+    weapon,
+    weapon.warheads[0]!,
+    {
+      force: 1,
+      direct: infantry,
+      x: world.get(infantry, Transform, "x"),
+      y: world.get(infantry, Transform, "y"),
+      fromX: 0,
+      fromY: 0,
+      air: false,
+      maxLevel: 255,
+    },
+    false,
+  );
+  expect(command("unit.load", { entity: apc, entities: [infantry] })).toBe("accepted");
+  expect(world.has(infantry, Transform)).toBe(false);
+  expect(world.get(infantry, Health, "current")).toBe(1);
+  world.set(apc, Health, "current", 0);
+  step(kernel, []);
+  expect(world.isAlive(infantry)).toBe(false);
+  expect(world.isAlive(apc)).toBe(false);
+  expect(kernel.combatEvents?.some((event) => event.entity === infantry)).toBe(false);
+  const own = world
+    .query(ForceStatistics)
+    .find((id) => world.get(id, ForceStatistics, "force") === 0)!;
+  const enemy = world
+    .query(ForceStatistics)
+    .find((id) => world.get(id, ForceStatistics, "force") === 1)!;
+  expect(world.get(own, ForceStatistics, "unitsLost")).toBe(1);
+  expect(world.get(own, ForceStatistics, "damageTaken")).toBe(2);
+  expect(world.get(enemy, ForceStatistics, "unitsDestroyed")).toBe(1);
 });

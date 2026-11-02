@@ -17,6 +17,8 @@ import {
 } from "../entities";
 import { MoveIntent } from "../movement";
 
+export { ProductionSurge, ProductionSurges } from "./production-surge";
+
 export const UnitMode = defineComponent("UnitMode", { active: "u8", readyAt: "u32" });
 const resources = ["credits", "industrial-capacity", "materials", "salvage-points"] as const;
 
@@ -95,6 +97,7 @@ export function initializeUnitModes(
           return [{ entity, definition, activate: !state?.active }];
         });
         if (!changes.length) return "bad_payload";
+        if (changes.some(({ entity }) => kernel.disabled?.(entity))) return "immobile";
         if (
           changes.some(
             ({ entity }) =>

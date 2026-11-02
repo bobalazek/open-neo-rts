@@ -108,7 +108,7 @@ export interface SkirmishMemory {
   scoutWork: number;
   owned: string[];
   enemy: string | null;
-  goal: { x: number; y: number; until: number; handle: string | null } | null;
+  goal: { x: number; y: number; until: number; handle: string | null; health?: number } | null;
   avoid: { handle: string; until: number } | null;
   site: { handle: string; work: number; until: number } | null;
   orders: { handle: string; x: number; y: number; until: number; retreat: boolean }[];
@@ -154,7 +154,11 @@ export const baseOf = (view: PlanningView) =>
   view.own.find(
     (entity) =>
       complete(entity) && view.definitions.get(entity.definition)?.role === "headquarters",
-  ) ?? view.own[0];
+  ) ??
+  view.own.find(
+    (entity) => complete(entity) && view.definitions.get(entity.definition)?.footprint,
+  ) ??
+  view.own[0];
 export const nextStructure = (view: PlanningView) => {
   const power = view.observation.power?.find((row) => row.force === view.policy.force);
   if (

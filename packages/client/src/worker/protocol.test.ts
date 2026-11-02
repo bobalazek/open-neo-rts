@@ -8,6 +8,47 @@ const reply = (banks: unknown, mode = "controlled") => ({
   state: { paused: true, speed: 1, snapshot: { tick: 0, mode, entities: [], banks } },
 });
 
+test("private Surge wire data is strict, integer bounded and restricted to controlled snapshots", () => {
+  const packet = (productionSurge: unknown, mode = "controlled") => ({
+    id: 1,
+    state: {
+      paused: true,
+      speed: 1,
+      snapshot: {
+        tick: 1,
+        mode,
+        entities: [
+          {
+            handle: "e1",
+            definition: "core.structure:fixture/hq",
+            force: 0,
+            x: 1024,
+            y: 1024,
+            facing: 0,
+            health: 100,
+            maxHealth: 100,
+            order: null,
+            productionSurge,
+          },
+        ],
+      },
+    },
+  });
+  const valid = { id: "production-surge", until: 400, readyAt: 2400, perMille: 1500 };
+  expect(isWorkerReply(packet(valid))).toBe(true);
+  for (const invalid of [
+    { ...valid, until: -1 },
+    { ...valid, until: 0.5 },
+    { ...valid, readyAt: 0x1_0000_0000 },
+    { ...valid, perMille: 2001 },
+    { ...valid, id: "" },
+    { ...valid, force: 0 },
+    { ...valid, [Symbol("hidden")]: true },
+  ])
+    expect(isWorkerReply(packet(invalid))).toBe(false);
+  expect(isWorkerReply(packet(valid, "debug-no-fog"))).toBe(false);
+});
+
 test("deploy wire data accepts public state and optional private cooldown but rejects malformed metadata", () => {
   const packet = (deploy: unknown, mode = "controlled") => ({
     id: 1,
@@ -148,6 +189,34 @@ const entity = {
   order: null,
   power: { amount: -25, enabled: true, powered: false },
 };
+
+test("EMP status is a strict public flag with no private deadline", () => {
+  expect(isWorkerReply(powerReply(undefined, [{ ...entity, disabled: true }]))).toBe(true);
+  for (const disabled of [false, 0, 1, "true", { until: 10 }, null])
+    expect(isWorkerReply(powerReply(undefined, [{ ...entity, disabled }]))).toBe(false);
+  expect(isWorkerReply(powerReply(undefined, [{ ...entity, disabled: true, until: 10 }]))).toBe(
+    false,
+  );
+});
+
+test("burning status and beam events pass the strict wire without exposing a rate, source or timer", () => {
+  const packet = powerReply(undefined, [{ ...entity, burning: true }]);
+  expect(isWorkerReply(packet)).toBe(true);
+  for (const burning of [false, 1, "fire", null, { until: 20 }])
+    expect(isWorkerReply(powerReply(undefined, [{ ...entity, burning }]))).toBe(false);
+  expect(
+    isWorkerReply({
+      ...packet,
+      state: {
+        ...packet.state,
+        snapshot: {
+          ...packet.state.snapshot,
+          combatEvents: [{ type: "impact", x: 1024, y: 1024, projectile: "beam" }],
+        },
+      },
+    }),
+  ).toBe(true);
+});
 
 test("worker replies strictly validate private harvester cargo, status and unload work", () => {
   const harvesting = { cargo: 10, capacity: 500, status: "mining", unloadTicks: 0 };
@@ -290,6 +359,29 @@ test("worker replies reject malformed, duplicate, unsorted and contradictory pow
     Object.assign(Object.create({ inherited: 1 }), entity.power),
   ])
     expect(isWorkerReply(powerReply([power], [{ ...entity, power: malformed }]))).toBe(false);
+});
+
+test("power adjacency wire data requires a bounded opaque source list and consistent effective/base amounts", () => {
+  const value = { amount: 154, baseAmount: 140, sources: ["e2"], enabled: true, powered: true };
+  const packet = (power: unknown) => powerReply(undefined, [{ ...entity, power }]);
+  expect(isWorkerReply(packet(value))).toBe(true);
+  expect(isWorkerReply(packet({ ...value, amount: 1, baseAmount: 1 }))).toBe(true);
+  for (const malformed of [
+    { ...value, baseAmount: 0 },
+    { ...value, baseAmount: 140.5 },
+    { ...value, amount: 139 },
+    { ...value, enabled: false },
+    { ...value, powered: false },
+    { ...value, sources: [] },
+    { ...value, sources: Array(1) },
+    { ...value, sources: [2] },
+    { ...value, sources: ["g1"] },
+    { ...value, sources: ["e2", "e2"] },
+    { ...value, sources: Array.from({ length: 41 }, (_, i) => `e${i + 1}`) },
+    { amount: 154, enabled: true, powered: true, sources: ["e2"] },
+    { ...value, extra: 1 },
+  ])
+    expect(isWorkerReply(packet(malformed))).toBe(false);
 });
 
 test("worker replies validate construction markers and private clearance/refusal state", () => {
