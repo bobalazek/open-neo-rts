@@ -1,7 +1,16 @@
 # Open Neo RTS
 
-A real-time strategy game for the browser, with original factions, brick-style
-models and a deterministic TypeScript simulation.
+Open-source real-time strategy game for the browser with original factions,
+base building, brick-style models and a deterministic TypeScript simulation.
+
+I played a lot of RTS games (_Command & Conquer_, _Red Alert_, _Tiberian Sun_,
+_Generals_, _Age of Empires_, _Empire Earth_, _Rise of Nations_, etc.) and always
+wanted to make one myself. I had the idea for this one in my second brain for
+years, with the data models, folder structure, units and all that already planned
+out.
+
+Then I ended up with too many Codex tokens and figured I'd give vibe coding it a
+try. I'll keep updating it whenever I have some free time and tokens to spare.
 
 **Early playable · work in progress.** You can run a local skirmish against a basic
 bot. The game is still being built and is not a finished or balanced release.
