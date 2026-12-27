@@ -10,7 +10,8 @@ export const DEVICE_SETTINGS_KEY = "open-neo-rts.settings.v1";
 export const UI_SCALES = [75, 100, 125, 150] as const;
 export const CAMERA_SPEEDS = [50, 75, 100, 150, 200] as const;
 export interface DeviceSettings {
-  format: 2;
+  format: 3;
+  unitRanges: boolean;
   quality: GraphicsQuality;
   uiScale: number;
   cameraSpeed: number;
@@ -20,7 +21,8 @@ export interface DeviceSettings {
   reducedMotion: boolean;
 }
 export const defaultDeviceSettings = (): DeviceSettings => ({
-  format: 2,
+  format: 3,
+  unitRanges: true,
   quality: "medium",
   uiScale: 100,
   cameraSpeed: 100,
@@ -40,12 +42,14 @@ export function validateDeviceSettings(value: unknown): DeviceSettings {
     throw new Error("Invalid device settings");
   const fields = Object.getOwnPropertyDescriptors(value);
   const legacy = fields.format?.value === 1;
+  const current = fields.format?.value === 3;
+  const expected = legacy
+    ? "cameraSpeed,edgeScroll,format,quality,reducedMotion,uiScale"
+    : "cameraSpeed,edgeScroll,format,invertDragRotate,mouseSensitivity,quality,reducedMotion,uiScale" +
+      (current ? ",unitRanges" : "");
   if (
-    Reflect.ownKeys(value).length !== (legacy ? 6 : 8) ||
-    Object.keys(fields).sort().join(",") !==
-      (legacy
-        ? "cameraSpeed,edgeScroll,format,quality,reducedMotion,uiScale"
-        : "cameraSpeed,edgeScroll,format,invertDragRotate,mouseSensitivity,quality,reducedMotion,uiScale") ||
+    Reflect.ownKeys(value).length !== Object.keys(fields).length ||
+    Object.keys(fields).sort().join(",") !== expected ||
     Object.values(fields).some((field) => !("value" in field))
   )
     throw new Error("Invalid device settings fields");
@@ -54,11 +58,13 @@ export function validateDeviceSettings(value: unknown): DeviceSettings {
   ) as Record<string, unknown>;
   const mouseSensitivity = legacy ? 100 : input.mouseSensitivity;
   const invertDragRotate = legacy ? false : input.invertDragRotate;
+  const unitRanges = current ? input.unitRanges : true;
   const quality = (["low", "medium", "high", "ultra"] as const).find(
     (quality) => quality === input.quality,
   );
   if (
-    (input.format !== 1 && input.format !== 2) ||
+    (input.format !== 1 && input.format !== 2 && input.format !== 3) ||
+    typeof unitRanges !== "boolean" ||
     !quality ||
     typeof input.uiScale !== "number" ||
     typeof input.cameraSpeed !== "number" ||
@@ -72,7 +78,8 @@ export function validateDeviceSettings(value: unknown): DeviceSettings {
   )
     throw new Error("Invalid device settings values");
   return {
-    format: 2,
+    format: 3,
+    unitRanges,
     quality,
     uiScale: input.uiScale,
     cameraSpeed: input.cameraSpeed,
@@ -108,7 +115,7 @@ export function settingsScreen(
   canvas?: HTMLCanvasElement,
 ) {
   let saved = readDeviceSettings();
-  root.innerHTML = `<section class="settings-screen"><header><button type="button" data-back>${text("ui.common.back")}</button><h1>${text("ui.settings.title")}</h1></header><form><label>${text("ui.settings.quality")}<select name="quality" title="${text("ui.settings.quality-help")}">${["low", "medium", "high", "ultra"].map((quality) => `<option value="${quality}">${text(`ui.settings.${quality}` as "ui.settings.low")}</option>`).join("")}</select><small>${text("ui.settings.quality-help")}</small></label><label>${text("ui.settings.scale")}<select name="uiScale" title="${text("ui.settings.scale-help")}">${UI_SCALES.map((scale) => `<option value="${scale}">${scale}%</option>`).join("")}</select><small>${text("ui.settings.scale-help")}</small></label><label>${text("ui.settings.camera")}<select name="cameraSpeed" title="${text("ui.settings.camera-help")}">${CAMERA_SPEEDS.map((speed) => `<option value="${speed}">${speed}%</option>`).join("")}</select><small>${text("ui.settings.camera-help")}</small></label><label>${text("ui.settings.mouse")}<select name="mouseSensitivity" title="${text("ui.settings.mouse-help")}">${CAMERA_SPEEDS.map((speed) => `<option value="${speed}">${speed}%</option>`).join("")}</select><small>${text("ui.settings.mouse-help")}</small></label><label class="settings-check"><input type="checkbox" name="invertDragRotate" />${text("ui.settings.invert-rotate")}<small>${text("ui.settings.invert-rotate-help")}</small></label><label class="settings-check"><input type="checkbox" name="edgeScroll" />${text("ui.settings.edge")}<small>${text("ui.settings.edge-help")}</small></label><label class="settings-check"><input type="checkbox" name="reducedMotion" />${text("ui.settings.motion")}<small>${text("ui.settings.motion-help")}</small></label><p role="status" aria-live="polite" data-status></p><p role="alert" data-error></p><div class="setup-actions"><button type="button" data-reset>${text("ui.settings.defaults")}</button><button type="submit" class="primary">${text("ui.settings.apply")}</button></div></form></section>`;
+  root.innerHTML = `<section class="settings-screen"><header><button type="button" data-back>${text("ui.common.back")}</button><h1>${text("ui.settings.title")}</h1></header><form><label>${text("ui.settings.quality")}<select name="quality" title="${text("ui.settings.quality-help")}">${["low", "medium", "high", "ultra"].map((quality) => `<option value="${quality}">${text(`ui.settings.${quality}` as "ui.settings.low")}</option>`).join("")}</select><small>${text("ui.settings.quality-help")}</small></label><label>${text("ui.settings.scale")}<select name="uiScale" title="${text("ui.settings.scale-help")}">${UI_SCALES.map((scale) => `<option value="${scale}">${scale}%</option>`).join("")}</select><small>${text("ui.settings.scale-help")}</small></label><label>${text("ui.settings.camera")}<select name="cameraSpeed" title="${text("ui.settings.camera-help")}">${CAMERA_SPEEDS.map((speed) => `<option value="${speed}">${speed}%</option>`).join("")}</select><small>${text("ui.settings.camera-help")}</small></label><label>${text("ui.settings.mouse")}<select name="mouseSensitivity" title="${text("ui.settings.mouse-help")}">${CAMERA_SPEEDS.map((speed) => `<option value="${speed}">${speed}%</option>`).join("")}</select><small>${text("ui.settings.mouse-help")}</small></label><label class="settings-check"><input type="checkbox" name="invertDragRotate" />${text("ui.settings.invert-rotate")}<small>${text("ui.settings.invert-rotate-help")}</small></label><label class="settings-check"><input type="checkbox" name="edgeScroll" />${text("ui.settings.edge")}<small>${text("ui.settings.edge-help")}</small></label><label class="settings-check"><input type="checkbox" name="reducedMotion" />${text("ui.settings.motion")}<small>${text("ui.settings.motion-help")}</small></label><label class="settings-check"><input type="checkbox" name="unitRanges" />${text("ui.settings.ranges")}<small>${text("ui.settings.ranges-help")}</small></label><p role="status" aria-live="polite" data-status></p><p role="alert" data-error></p><div class="setup-actions"><button type="button" data-reset>${text("ui.settings.defaults")}</button><button type="submit" class="primary">${text("ui.settings.apply")}</button></div></form></section>`;
   const form = root.querySelector("form");
   const error = root.querySelector("[data-error]");
   const status = root.querySelector("[data-status]");
@@ -157,12 +164,13 @@ export function settingsScreen(
   const fill = (value: DeviceSettings) => {
     for (const name of ["quality", "uiScale", "cameraSpeed", "mouseSensitivity"] as const)
       field(name).value = String(value[name]);
-    for (const name of ["edgeScroll", "reducedMotion", "invertDragRotate"] as const)
+    for (const name of ["edgeScroll", "reducedMotion", "invertDragRotate", "unitRanges"] as const)
       (field(name) as HTMLInputElement).checked = value[name];
   };
   const read = () =>
     validateDeviceSettings({
-      format: 2,
+      format: 3,
+      unitRanges: (field("unitRanges") as HTMLInputElement).checked,
       quality: field("quality").value,
       uiScale: Number(field("uiScale").value),
       cameraSpeed: Number(field("cameraSpeed").value),
@@ -179,6 +187,7 @@ export function settingsScreen(
     ["invertDragRotate", "ui.settings.invert-rotate"],
     ["edgeScroll", "ui.settings.edge"],
     ["reducedMotion", "ui.settings.motion"],
+    ["unitRanges", "ui.settings.ranges"],
   ] as const) {
     const control = field(name);
     control.setAttribute("aria-label", text(label));

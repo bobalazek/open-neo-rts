@@ -1,4 +1,4 @@
-// Supported local routes and disposable screen/session ownership. Phase 2.
+// Browser routes and disposable screen/session ownership.
 
 import { content } from "virtual:normal-catalog";
 import { SIM_VERSION } from "@open-neo-rts/sim";
@@ -12,6 +12,8 @@ import {
 } from "../features/load-game";
 import { homeScreen } from "../features/main-menu";
 import { createNormalSession } from "../features/match/session";
+import { multiplayerScreen } from "../features/multiplayer";
+import { type LanMatch, savedSeat } from "../features/multiplayer/match";
 import { replayLibrary } from "../features/replays";
 import { replayViewer } from "../features/replays/viewer";
 import { applyInterfaceScale, readDeviceSettings, settingsScreen } from "../features/settings";
@@ -21,7 +23,7 @@ import { text } from "../shared";
 import { createClientAudio } from "../shared/audio";
 import { mountNativePanel } from "../shared/native-panel";
 
-/** URL navigation and ownership only: gameplay stays in one disposable normal worker. */
+/** A match owns its local worker or its connection to the LAN host. */
 export function startApp(canvas: HTMLCanvasElement) {
   const audio = createClientAudio();
   const originalCanvas = canvas;
@@ -80,7 +82,7 @@ export function startApp(canvas: HTMLCanvasElement) {
         notice.textContent = error instanceof Error ? error.message : text("ui.loading.failed");
     });
   }
-  async function begin(selected: SkirmishSetup, saved?: SavedGame): Promise<void> {
+  async function begin(selected: SkirmishSetup, saved?: SavedGame, lan?: LanMatch): Promise<void> {
     if (loading || disposed) throw new Error(text("ui.saves.busy"));
     const previous = session;
     if (previous) {
@@ -109,6 +111,8 @@ export function startApp(canvas: HTMLCanvasElement) {
     const nextRoot = previous ? document.createElement("main") : root;
     const nextCanvas = previous ? document.createElement("canvas") : canvas;
     const overlay = document.createElement("dialog");
+    const title = text(lan ? "ui.lan.loading" : "ui.loading.title");
+    const back = lan ? "/multiplayer" : saved ? "/load" : "/skirmish";
     if (previous) {
       nextRoot.className = "game-shell";
       nextRoot.style.visibility = "hidden";
@@ -120,6 +124,8 @@ export function startApp(canvas: HTMLCanvasElement) {
     overlay.className = "match-menu";
     overlay.setAttribute("aria-labelledby", "match-loading-title");
     overlay.innerHTML = `<canvas class="native-menu-canvas" tabindex="-1" aria-hidden="true" hidden></canvas><section class="loading-screen"><h1 id="match-loading-title">${text("ui.loading.title")}</h1><p role="status" aria-live="polite" data-loading></p><progress aria-label="${text("ui.loading.title")}" max="5" value="0"></progress><p role="alert" data-error></p><div class="setup-actions"><button type="button" data-cancel>${text("ui.common.cancel")}</button></div></section>`;
+    overlay.querySelector("h1")!.textContent = title;
+    overlay.querySelector("progress")!.setAttribute("aria-label", title);
     document.body.append(overlay);
     overlay.showModal();
     const loadingRoot = overlay;
@@ -127,7 +133,7 @@ export function startApp(canvas: HTMLCanvasElement) {
       overlay,
       overlay.querySelector<HTMLElement>("section")!,
       overlay.querySelector<HTMLCanvasElement>("canvas")!,
-      { id: () => "loading", title: () => text("ui.loading.title"), modal: true },
+      { id: () => "loading", title: () => title, modal: true },
     );
     const releaseLoading = () => {
       nativeLoading.dispose();
@@ -142,7 +148,7 @@ export function startApp(canvas: HTMLCanvasElement) {
       rejectLoad = reject;
     });
     cancelLoading = () => rejectLoad(new Error(text("ui.saves.cancelled")));
-    const dismiss = () => (previous ? cancelLoading?.() : navigate(saved ? "/load" : "/skirmish"));
+    const dismiss = () => (previous ? cancelLoading?.() : navigate(back));
     dismissLoading = dismiss;
     loadingRoot.querySelector("[data-cancel]")?.addEventListener("click", dismiss);
     overlay.addEventListener("cancel", (event) => {
@@ -154,7 +160,7 @@ export function startApp(canvas: HTMLCanvasElement) {
       "ui.loading.content",
       "ui.loading.map",
       "ui.loading.renderer",
-      "ui.loading.worker",
+      lan ? "ui.lan.wait" : "ui.loading.worker",
       "ui.loading.models",
     ] as const;
     let committed = false;
@@ -173,19 +179,26 @@ export function startApp(canvas: HTMLCanvasElement) {
       (error) => {
         if (committed) {
           if (!disposed && session === candidate)
-            navigate("/skirmish", error instanceof Error ? error.message : text("ui.match.failed"));
+            navigate(
+              lan ? "/multiplayer" : "/skirmish",
+              error instanceof Error ? error.message : text("ui.match.failed"),
+            );
         } else if (current())
           rejectLoad(error instanceof Error ? error : new Error(text("ui.match.failed")));
       },
-      () => navigate("/skirmish"),
+      () => navigate(lan ? "/multiplayer" : "/skirmish"),
       () => start(config),
       () => navigate("/"),
-      {
-        ...(saved && { saved }),
-        load: (save) => begin(save.config, save),
-        replay: (id) => navigate(`/replay/${id}`),
-      },
+      lan
+        ? undefined
+        : {
+            ...(saved && { saved }),
+            load: (save) => begin(save.config, save),
+            replay: (id) => navigate(`/replay/${id}`),
+          },
       audio.mixer,
+      undefined,
+      lan,
     );
     try {
       await Promise.race([candidate.ready, cancelled]);
@@ -217,12 +230,12 @@ export function startApp(canvas: HTMLCanvasElement) {
         const detail = root.querySelector("[data-error]");
         if (detail)
           detail.textContent = error instanceof Error ? error.message : text("ui.match.failed");
-        root
-          .querySelector("[data-retry]")
-          ?.addEventListener("click", () => void begin(selected, saved).catch(() => {}));
-        root
-          .querySelector("[data-return]")
-          ?.addEventListener("click", () => navigate(saved ? "/load" : "/skirmish"));
+        if (lan) root.querySelector("[data-retry]")?.remove();
+        else
+          root
+            .querySelector("[data-retry]")
+            ?.addEventListener("click", () => void begin(selected, saved).catch(() => {}));
+        root.querySelector("[data-return]")?.addEventListener("click", () => navigate(back));
         const failurePanel = mountNativePanel(
           root,
           root.querySelector<HTMLElement>("section")!,
@@ -257,7 +270,21 @@ export function startApp(canvas: HTMLCanvasElement) {
   }
   function show(notice = "") {
     audio.music(location.pathname.startsWith("/replay/") ? undefined : "menu");
-    if (location.pathname === "/replays") {
+    if (
+      location.pathname === "/multiplayer" ||
+      location.pathname.startsWith("/lobby/") ||
+      (location.pathname === "/match" &&
+        savedSeat() &&
+        document.querySelector('meta[name="neo-lan"]'))
+    ) {
+      if (location.pathname === "/match") history.replaceState(null, "", "/multiplayer");
+      disposeScreen = multiplayerScreen(
+        root,
+        navigate,
+        (lan) => void begin(defaultSkirmish(), undefined, lan).catch(() => lan.dispose()),
+        notice,
+      );
+    } else if (location.pathname === "/replays") {
       disposeScreen = replayLibrary(
         root,
         canvas,

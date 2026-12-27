@@ -482,7 +482,14 @@ test("authored Siege and Bunker modes work through the actual worker and HUD", a
     const packed = await page
       .locator("canvas")
       .screenshot({ path: info.outputPath("vehicles-packed.png") });
+    const tankRanges = () =>
+      page.evaluate((id) => {
+        window.deployFixture.select([id]);
+        return window.deployFixture.ranges();
+      }, tank);
+    expect(await tankRanges()).toMatchObject({ sight: 8 * 1024, weapons: [[0, 7 * 1024]] });
     await page.evaluate(([tank, apc]) => window.deployFixture.select([tank!, apc!]), [tank, apc]);
+    expect(await page.evaluate(() => window.deployFixture.ranges())).toBeUndefined();
     const deploy = page.locator("[data-deploy]");
     await expect(deploy).toBeEnabled();
     await deploy.click();
@@ -490,6 +497,8 @@ test("authored Siege and Bunker modes work through the actual worker and HUD", a
     await expect(deploy).toBeDisabled();
     await expect(page.locator("[data-details]")).toContainText("Siege Mode");
     await expect(page.locator("[data-details]")).toContainText("Bunker Mode");
+    expect(await tankRanges()).toMatchObject({ sight: 8 * 1024, weapons: [[0, 10 * 1024]] });
+    await page.evaluate(([tank, apc]) => window.deployFixture.select([tank!, apc!]), [tank, apc]);
     const deployed = await page.evaluate(() =>
       window.deployFixture
         .state()!

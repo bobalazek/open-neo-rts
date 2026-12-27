@@ -1,6 +1,6 @@
 import { Color3, type LinesMesh, Matrix, MeshBuilder, type Scene, Vector3 } from "@babylonjs/core";
 import type { TerrainGrid } from "@open-neo-rts/content";
-import type { SeatSnapshot } from "@open-neo-rts/sim";
+import type { formationLine, SeatSnapshot } from "@open-neo-rts/sim";
 import { CELL_SIZE, terrainHeight, waterHeight } from "../terrain";
 
 export interface OrderWaypoint {
@@ -19,6 +19,7 @@ export function createOrderWaypoints(scene: Scene, terrain: TerrainGrid) {
   let latest: SeatSnapshot | undefined;
   let selected: readonly string[] = [];
   let focused: string | undefined;
+  let line: ReturnType<typeof formationLine> | undefined;
   let draft: { handle: string; x: number; y: number } | undefined;
   const markers = new Map<string, OrderWaypoint>();
   const position = ({ x, y }: { x: number; y: number }) => {
@@ -73,15 +74,16 @@ export function createOrderWaypoints(scene: Scene, terrain: TerrainGrid) {
               return points.length > 1 ? [points] : [];
             })
         : [];
-    const focus = focused ? markers.get(focused) : undefined;
-    const next = JSON.stringify([paths, focus]);
+    const focus = !line && focused ? markers.get(focused) : undefined;
+    const next = JSON.stringify(line ?? [paths, focus]);
     if (next === key) return;
     key = next;
-    if (!paths.length) {
+    if (!paths.length && !line) {
       clear();
       return;
     }
-    const lines = paths.map((path) =>
+    const visiblePaths = line ? [line.slots] : paths;
+    const lines = visiblePaths.map((path) =>
       path.flatMap((point, index) => {
         const previous = path[index - 1];
         if (!previous) return [position(point)];
@@ -98,13 +100,28 @@ export function createOrderWaypoints(scene: Scene, terrain: TerrainGrid) {
         });
       }),
     );
-    for (const path of paths)
-      for (const point of path.slice(1)) {
-        const at = position(point),
-          size = CELL_SIZE * 0.15;
-        lines.push([at.add(new Vector3(-size, 0, 0)), at.add(new Vector3(size, 0, 0))]);
-        lines.push([at.add(new Vector3(0, 0, -size)), at.add(new Vector3(0, 0, size))]);
+    if (line) {
+      const angle = (line.facing * Math.PI) / 32768;
+      const forward = new Vector3(Math.cos(angle), 0, Math.sin(angle)).scale(CELL_SIZE);
+      const across = new Vector3(-forward.z, 0, forward.x);
+      for (const slot of line.slots) {
+        const centre = position(slot);
+        const at = (x: number, y: number) => centre.add(across.scale(x)).add(forward.scale(y));
+        lines.push(
+          Array.from({ length: 17 }, (_, i) =>
+            at(Math.sin((i * Math.PI) / 8) * 0.19, Math.cos((i * Math.PI) / 8) * 0.19),
+          ),
+        );
+        lines.push([at(-0.2, 0.31), at(0, 0.5), at(0.2, 0.31)]);
       }
+    } else
+      for (const path of paths)
+        for (const point of path.slice(1)) {
+          const at = position(point),
+            size = CELL_SIZE * 0.15;
+          lines.push([at.add(new Vector3(-size, 0, 0)), at.add(new Vector3(size, 0, 0))]);
+          lines.push([at.add(new Vector3(0, 0, -size)), at.add(new Vector3(0, 0, size))]);
+        }
     if (focus) {
       const at = position(focus),
         size = CELL_SIZE * 0.3;
@@ -116,7 +133,7 @@ export function createOrderWaypoints(scene: Scene, terrain: TerrainGrid) {
         at.add(new Vector3(-size, 0, 0)),
       ]);
     }
-    const shape = lines.map((line) => line.length).join(",");
+    const shape = (line ? "line:" : "") + lines.map((line) => line.length).join(",");
     if (mesh && shape === topology) {
       MeshBuilder.CreateLineSystem("selected order waypoints", { lines, instance: mesh }, scene);
       return;
@@ -125,20 +142,27 @@ export function createOrderWaypoints(scene: Scene, terrain: TerrainGrid) {
     // Keep the compiled line material when route topology changes; moving endpoints never replace it.
     mesh = MeshBuilder.CreateLineSystem(
       "selected order waypoints",
-      { lines, updatable: true, material: previous?.material ?? undefined },
+      { lines, updatable: true, useVertexAlpha: true, material: previous?.material ?? undefined },
       scene,
     );
     previous?.dispose(false, false, true);
     topology = shape;
-    mesh.color = new Color3(0.25, 0.85, 1);
+    mesh.color = line ? new Color3(1, 0.84, 0.3) : new Color3(0.25, 0.85, 1);
+    // Keep individual routes legible without painting over a whole squad in combat.
+    mesh.alpha = !line && paths.length > 1 && !focus ? 0.35 : 1;
     mesh.isPickable = false;
     mesh.renderingGroupId = 1;
   }
   return {
+    formation(value?: ReturnType<typeof formationLine>) {
+      if (!value && !line) return;
+      line = value;
+      render();
+    },
     accept(snapshot: SeatSnapshot | undefined, selection: readonly string[]) {
       latest = snapshot;
       selected = [...selection];
-      if (!snapshot) draft = focused = undefined;
+      if (!snapshot) line = draft = focused = undefined;
       render();
     },
     focus(handle?: string) {

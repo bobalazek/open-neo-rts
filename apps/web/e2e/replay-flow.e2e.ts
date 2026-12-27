@@ -313,7 +313,10 @@ test("finished skirmish opens a native replay, seeks, switches vision and manage
   expect(portable.record.keyframes.map((frame: { tick: number }) => frame.tick)).toEqual([0]);
   expect(portable.cameras[0].seat).toBe(1);
   expect(portable.cameras[0].samples[0].tick).toBe(0);
-  expect(portable.cameras[0].samples.at(-1).radius).toBeLessThan(60);
+  expect(portable.cameras[0].samples[0].radius).toBe(40);
+  expect(portable.cameras[0].samples.at(-1).radius).toBeLessThan(
+    portable.cameras[0].samples[0].radius,
+  );
   expect(portable.cameras[0].samples.at(-1).alpha).not.toBe(Math.PI / 2);
   expect(verifyMatchRecord(portable.record).hash).toBe(portable.record.hash);
   await page

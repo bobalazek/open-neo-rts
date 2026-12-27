@@ -81,6 +81,18 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps ${{ matrix.browser }}
       - run: bunx tsc -p apps/web/e2e/tsconfig.json
+      - name: Test the static game before the development server tests
+        if: matrix.project == 'chromium'
+        run: |
+          bun run build
+          bun run test:alpha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.project == 'chromium'
+        with:
+          name: web-alpha
+          path: apps/web/dist
+          if-no-files-found: error
+          retention-days: 14
       - name: Run browser journeys
         run: bun run test:browsers --project=${{ matrix.project }}
       - uses: actions/upload-artifact@v4

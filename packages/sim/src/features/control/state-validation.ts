@@ -10,7 +10,15 @@ import { MAX_QUEUED_ORDERS, ORDER_REFUSALS, OrderFailure, QueuedOrder } from "./
 export function validateOrderState(context: CanonicalValidation): void {
   const { world, rows, has, actor, forces, seats, kernel } = context;
   for (const id of rows(MoveIntent)) {
+    check(
+      world.get(id, MoveIntent, "arrival") <= (world.get(id, MoveIntent, "pace") ? 65536 : 0),
+      `move intent ${id} has an invalid heading`,
+    );
     check(actor(id).domain && has(id, Transform), `move intent ${id} has no spatial unit`);
+    check(
+      world.get(id, MoveIntent, "pace") <= actor(id).speed,
+      `move intent ${id} exceeds unit speed`,
+    );
     check(
       context.point(world.get(id, MoveIntent, "x"), world.get(id, MoveIntent, "y")),
       `move intent ${id} is outside the map`,
@@ -51,8 +59,17 @@ export function validateOrderState(context: CanonicalValidation): void {
     const count = (counts.get(source) ?? 0) + 1;
     check(count <= MAX_QUEUED_ORDERS, `actor ${source} exceeds its pending order limit`);
     counts.set(source, count);
+    const pace = world.get(id, QueuedOrder, "pace");
+    check(
+      world.get(id, QueuedOrder, "arrival") <= (pace ? 65536 : 0),
+      `queued order ${id} has an invalid heading`,
+    );
+    check(
+      !pace || type === "unit.move" || type === "unit.attackMove",
+      `queued order ${id} has an unexpected pace`,
+    );
     if (world.isAlive(source)) {
-      actor(source);
+      check(pace <= actor(source).speed, `queued order ${id} exceeds unit speed`);
       check(world.get(source, OwnerForce, "force") === force, `queued order ${id} changed Force`);
     }
     if (type === "economy.build") {

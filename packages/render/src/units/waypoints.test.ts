@@ -121,6 +121,14 @@ test("a moving order retains its live line mesh and compiled material", () => {
     expect(scene.meshes[0]).toBe(mesh);
     expect(scene.meshes[0]?.material).toBe(material);
     expect(mesh?.isDisposed()).toBe(false);
+    layer.accept({ ...snapshot, entities: [entity, { ...entity, handle: "e2", x: 2048 }] }, [
+      "e1",
+      "e2",
+    ]);
+    expect(scene.meshes[0]).toMatchObject({ alpha: 0.35 });
+    expect(scene.meshes[0]?.material?.needAlphaBlending()).toBe(true);
+    layer.accept(snapshot, ["e1"]);
+    expect(scene.meshes[0]).toMatchObject({ alpha: 1 });
   } finally {
     layer.dispose();
     scene.dispose();
@@ -188,6 +196,18 @@ test("selected copied queues produce one disposable overlay and never retain hid
     expect(scene.meshes).toHaveLength(1);
     expect(scene.meshes[0]!.getBoundingInfo().boundingBox.maximum.x).toBeLessThan(width);
     layer.accept(undefined, []);
+    expect(scene.meshes).toHaveLength(0);
+    layer.accept({ ...snapshot, entities: [] }, []);
+    layer.formation({
+      slots: [
+        { x: 1024, y: 3072 },
+        { x: 5120, y: 3072 },
+      ],
+      facing: 49152,
+    });
+    expect(scene.meshes).toHaveLength(1);
+    expect(scene.meshes[0]?.isPickable).toBe(false);
+    layer.formation();
     expect(scene.meshes).toHaveLength(0);
   } finally {
     layer.dispose();

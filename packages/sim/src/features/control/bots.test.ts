@@ -349,7 +349,7 @@ test("remembered base-search state is canonical and malformed restores are atomi
   host.load(saved);
   expect(host.serialize()).toEqual(saved);
   const hash = checkpointHash(kernel);
-  expect(hash).toBe("473a32529ede8f18");
+  expect(hash).toBe("246e83226ef2cb29");
   for (const change of [
     (memory: NonNullable<typeof first.state.memory>) => {
       memory.baseScout = 9;

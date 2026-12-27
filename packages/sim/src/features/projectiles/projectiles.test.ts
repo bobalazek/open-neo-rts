@@ -979,16 +979,16 @@ for (const [weapon, status] of [
       ) {
         if (status === "slowed") {
           expect(kernel.slowPerMille?.(target)).toBeGreaterThan(0);
-          expect(checkpointHash(kernel)).toBe("4373496c276f116c");
+          expect(checkpointHash(kernel)).toBe("1545d21baf076705");
         } else if (status === "revealed") {
           expect(kernel.world.query(AreaReveal)).not.toEqual([]);
-          expect(checkpointHash(kernel)).toBe("eecbfe6741791c31");
+          expect(checkpointHash(kernel)).toBe("de02a41133128562");
         } else if (status === "spawned") {
           expect(payloads(kernel)).not.toEqual([]);
-          expect(checkpointHash(kernel)).toBe("b89a555cae666f71");
+          expect(checkpointHash(kernel)).toBe("5d67933fe3a8a73a");
         } else {
           expect(kernel.world.query(GroundFire)).not.toEqual([]);
-          expect(checkpointHash(kernel)).toBe("a9bc9cd030bd293a");
+          expect(checkpointHash(kernel)).toBe("f51d5419d2891a4c");
         }
         const restored = restoreMatchSnapshot(createMatchSnapshot(kernel, setup), setup);
         expect(checkpointHash(restored)).toBe(checkpointHash(kernel));

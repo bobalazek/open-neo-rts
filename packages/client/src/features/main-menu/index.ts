@@ -84,6 +84,7 @@ export function homeScreen(
         refresh();
         controls.get("skirmish")?.focus();
       });
+      action("multiplayer", text("ui.lan.title"), () => navigate("/multiplayer"));
       action("settings", text("ui.settings.title"), () => navigate("/settings"));
       action("manual", text("ui.manual.title"), () => navigate("/manual"));
     }
@@ -111,6 +112,18 @@ export function homeScreen(
       () => {
         location.href = "/tools/content";
       },
+      false,
+      true,
+    );
+    action(
+      "feedback",
+      text("ui.home.feedback"),
+      () =>
+        window.open(
+          "https://github.com/bobalazek/open-neo-rts/issues",
+          "_blank",
+          "noopener,noreferrer",
+        ),
       false,
       true,
     );

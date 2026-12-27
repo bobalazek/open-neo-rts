@@ -1,6 +1,22 @@
 import { expect, test } from "@playwright/test";
 import { clickNativeText, nativeFrame, observeNativePaint } from "./native-paint";
 
+test("Home opens feedback separately without leaving the game", async ({ page, context }) => {
+  const issues = "https://github.com/bobalazek/open-neo-rts/issues";
+  await context.route(issues, (route) =>
+    route.fulfill({ contentType: "text/html", body: "Issues" }),
+  );
+  await observeNativePaint(page);
+  await page.goto("/");
+  await expect(page.locator("#game")).toHaveAttribute("data-menu", "ready", { timeout: 30_000 });
+  const opened = context.waitForEvent("page");
+  await clickNativeText(page, "Feedback");
+  const feedback = await opened;
+  await expect(feedback).toHaveURL(issues);
+  expect(await feedback.evaluate(() => window.opener)).toBeNull();
+  await expect(page).toHaveURL("/");
+});
+
 test("native Home canvas buttons, keyboard submenu and resize keep navigation working", async ({
   page,
 }) => {

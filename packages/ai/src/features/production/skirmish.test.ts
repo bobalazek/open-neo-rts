@@ -350,14 +350,32 @@ test("waves use permitted structure ghosts only as positions, and dropped ghost 
   const decide = basicSkirmishProgram(policy);
   const own = [
     entity("e1", "hq"),
-    ...Array.from({ length: 6 }, (_, i) => entity(`e${i + 2}`, "soldier")),
+    ...Array.from({ length: 4 }, (_, i) => entity(`e${i + 2}`, "soldier")),
   ];
   const view = {
     ...observation(own),
     ghosts: [{ handle: "g1", force: 3, x: 10 * 1024, y: 10 * 1024 }],
   };
   const result = runDecision(decide, view, state(), createStream(1, "ai:1"), 64);
-  expect(result.commands.filter((command) => command.type === "unit.attackMove")).toHaveLength(6);
+  expect(result.commands.filter((command) => command.type === "unit.attackMove")).toEqual([
+    {
+      type: "unit.attackMove",
+      payload: { entities: ["e2", "e3", "e4", "e5"], x: 10 * 1024 + 512, y: 10 * 1024 + 512 },
+    },
+  ]);
+  const wounded = runDecision(
+    decide,
+    {
+      ...view,
+      entities: own.map((unit) => (unit.handle === "e5" ? { ...unit, health: 20 } : unit)),
+    },
+    state(),
+    createStream(1, "ai:1"),
+    64,
+  );
+  expect(wounded.commands.filter((command) => command.type === "unit.attackMove")).toMatchObject([
+    { payload: { entities: ["e2"] } },
+  ]);
   expect(result.commands.some((command) => command.type === "unit.attack")).toBe(false);
   expect(result.state.target).toBe("g1");
   const next = runDecision(
@@ -443,7 +461,7 @@ test("a distant remembered base stays the goal while a slow army is still travel
               ...actor,
               x: 30 * 1024,
               y: 30 * 1024,
-              order: { type: "attackMove", x: goal.x, y: goal.y },
+              order: { type: "attackMove", x: goal.x + 1024, y: goal.y },
             }
           : actor,
       ),
@@ -577,7 +595,7 @@ test("scouts search the last observed headquarters perimeter before roaming afte
   expect(next.state.memory?.baseScout).toBe(5);
   expect(next.commands).toContainEqual({
     type: "unit.attackMove",
-    payload: { entities: ["e2"], x: 4 * 1024, y: 5 * 1024 + 512 },
+    payload: { entities: ["e2", "e3", "e4", "e5", "e6", "e7"], x: 4 * 1024, y: 5 * 1024 + 512 },
   });
   expect(next.state.memory?.enemyBase).toEqual(first.state.memory?.enemyBase);
 });
@@ -646,7 +664,9 @@ test("without a completed base wounded survivors leave old retreat orders and al
     ghosts: [{ handle: "g1", force: 3, x: 10 * 1024, y: 10 * 1024 }],
   };
   const result = runDecision(decide, view, { ...state(), memory }, createStream(1, "ai:1"), 64);
-  expect(result.commands.filter((command) => command.type === "unit.attackMove")).toHaveLength(3);
+  expect(result.commands.filter((command) => command.type === "unit.attackMove")).toMatchObject([
+    { payload: { entities: ["e1", "e2", "e3"] } },
+  ]);
   expect(result.commands.some((command) => command.type === "unit.move")).toBe(false);
   expect(result.state.memory?.goal?.until).toBeGreaterThan(400);
   const engaged = runDecision(

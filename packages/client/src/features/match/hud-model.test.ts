@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import type { GameplayDefinition, PresentedEntity, SeatSnapshot } from "@open-neo-rts/sim";
+import { flatMap } from "@open-neo-rts/sim/testing";
 import { createControlGroups } from "./groups";
-import { affordable, footprintCells, idleBuilder, recipeLock, selectedEntities } from "./hud-model";
+import {
+  affordable,
+  footprintCells,
+  idleBuilder,
+  placementAdvice,
+  placementOrigin,
+  recipeLock,
+  selectedEntities,
+} from "./hud-model";
 
 const definition: GameplayDefinition = {
   id: "core.structure:fixture/producer",
@@ -102,6 +111,57 @@ test("advisory non-square footprints rotate at the same selected origin", () => 
     { x: 10, y: 22 },
     { x: 11, y: 22 },
   ]);
+});
+
+test("construction advice uses rotated completed providers, public blockers and current sight", () => {
+  const map = flatMap(40);
+  const hq = { ...entity, x: 10 * 1024, y: 10 * 1024, facing: 0 };
+  const view = snapshot([hq]);
+  const cells = new Uint8Array(1600).fill(2);
+  view.fog = [{ group: 0, width: 40, height: 40, cells }];
+  const catalog = new Map([[hq.definition, { gameplay: definition, name: "HQ", description: "" }]]);
+  const at = (x: number, target = definition) =>
+    placementAdvice(target, { x, y: 10 }, 0, map, view, 0, catalog);
+  expect(at(11).reason).toBe("occupied");
+  expect(at(15).reason).toBe("clear");
+  expect(
+    at(16)
+      .cells.filter((cell) => cell.failure)
+      .map((cell) => cell.x),
+  ).toEqual([18, 18]);
+  expect(at(15, { ...definition, role: "defense" }).reason).toBe("radius");
+  expect(at(3).reason).toBe("terrain");
+  view.entities = [{ ...hq, constructionSite: true }];
+  expect(at(15).reason).toBe("radius");
+  view.entities = [{ ...hq, force: 1 }];
+  expect(at(15).reason).toBe("radius");
+  cells[10 * 40 + 11] = 1;
+  expect(at(11).reason).toBe("unseen");
+  expect(at(11).cells.some((cell) => cell.failure)).toBe(false);
+  delete view.fog;
+  expect(at(11).reason).toBe("unseen");
+});
+
+test("extractors only snap to discovered nodes and do not need a nearby structure", () => {
+  const map = {
+    ...flatMap(40),
+    resources: [{ kind: "materials" as const, position: [20480, 20480] as const }],
+  };
+  const target = {
+    ...definition,
+    role: "extractor",
+    nodeKinds: ["materials"] as const,
+    footprint: [2, 2] as const,
+  };
+  const view = snapshot([]);
+  const pointer = { x: 20, y: 20 };
+  expect(placementOrigin(target, pointer, map, view)).toEqual(pointer);
+  view.resourceNodes = [{ kind: "materials", x: 19 * 1024, y: 19 * 1024 }];
+  view.fog = [{ group: 0, width: 40, height: 40, cells: new Uint8Array(1600).fill(2) }];
+  const origin = placementOrigin(target, pointer, map, view);
+  expect(origin).toEqual({ x: 19, y: 19 });
+  expect(placementAdvice(target, origin, 0, map, view, 0, new Map()).reason).toBe("clear");
+  expect(placementAdvice(target, pointer, 0, map, view, 0, new Map()).reason).toBe("node");
 });
 
 test("control groups copy, add, replace and drop dead or no-longer-owned handles", () => {

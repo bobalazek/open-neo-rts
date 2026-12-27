@@ -26,6 +26,7 @@ test("device settings round-trip independently, reject unknown data and fall bac
     uiScale: 150,
     cameraSpeed: 50,
     mouseSensitivity: 150,
+    unitRanges: false,
     invertDragRotate: true,
     edgeScroll: false,
     reducedMotion: true,
@@ -38,7 +39,8 @@ test("device settings round-trip independently, reject unknown data and fall bac
     null,
     [],
     {},
-    { ...selected, format: 3 },
+    { ...selected, format: 4 },
+    { ...selected, unitRanges: 1 },
     { ...selected, quality: "custom" },
     { ...selected, uiScale: 1000 },
     { ...selected, cameraSpeed: "100" },
@@ -88,9 +90,13 @@ test("legacy preferences gain mouse defaults without losing saved choices", () =
   };
   expect(readDeviceSettings({ getItem: () => JSON.stringify(legacy) })).toEqual({
     ...legacy,
-    format: 2,
+    format: 3,
+    unitRanges: true,
     mouseSensitivity: 100,
     invertDragRotate: false,
   });
   expect(() => validateDeviceSettings({ ...legacy, mouseSensitivity: 150 })).toThrow();
+  const previous = { ...legacy, format: 2, mouseSensitivity: 150, invertDragRotate: true };
+  expect(validateDeviceSettings(previous)).toEqual({ ...previous, format: 3, unitRanges: true });
+  expect(() => validateDeviceSettings({ ...previous, unitRanges: false })).toThrow();
 });

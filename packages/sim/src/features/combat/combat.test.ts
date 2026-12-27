@@ -286,6 +286,36 @@ test("attack-move engages in range, retains its projected destination, then resu
   expect(moving.kernel.world.get(moving.actor, Transform, "x")).toBeGreaterThan(start);
 });
 
+test("a paused squad resumes its own slots and pace after combat", () => {
+  const f = fixture();
+  const ally = f.spawn(2, 0, 20, 21);
+  const enemy = f.spawn(3, 1, 22, 20);
+  const entities = [f.actor, ally];
+  const x = 28 * 1024 + 512;
+  expect(
+    order(f, "unit.attackMove", {
+      entities,
+      x,
+      y: 21 * 1024 + 512,
+      endX: x,
+      endY: 20 * 1024 + 512,
+    }),
+  ).toBe("accepted");
+  const { world } = f.kernel;
+  expect(entities.every((id) => world.get(id, AttackMoveOrder, "paused") === 1)).toBe(true);
+  world.destroy(enemy);
+  f.advance();
+  expect(entities.map((id) => world.get(id, MoveIntent, "pace"))).toEqual([512, 512]);
+  expect(entities.map((id) => world.get(id, MoveIntent, "arrival"))).toEqual([32769, 32769]);
+  f.advance(40);
+  expect(entities.map((id) => world.get(id, Transform, "x"))).toEqual([x, x]);
+  expect(entities.map((id) => world.get(id, Transform, "facing"))).toEqual([32768, 32768]);
+  expect(entities.map((id) => world.get(id, Transform, "y"))).toEqual([
+    20 * 1024 + 512,
+    21 * 1024 + 512,
+  ]);
+});
+
 test("unreachable attack and attack-move goals use finite navigation without automatically resubmitting", () => {
   for (const explicit of [true, false]) {
     const f = fixture({ barrier: true, weapon: { ...gun, rangeSubcells: [0, 2 * 1024] } });
@@ -451,6 +481,24 @@ test("explicit priority overrides threats while mixed selections ignore weapons 
   expect(mixed.attack(target, 1, [mixed.actor, ground])).toBe("accepted");
   expect(mixed.kernel.world.has(mixed.actor, AttackOrder)).toBe(false);
   expect(mixed.kernel.world.get(ground, AttackOrder, "target")).toBe(target);
+});
+
+test("focus fire redirects a burst on its original schedule, without granting more rounds", () => {
+  const f = fixture({ weapon: { ...gun, burst: { count: 3, delayTicks: 2 }, reloadTicks: 10 } });
+  const first = f.spawn(3, 1, 22, 20);
+  const second = f.spawn(3, 1, 23, 20);
+  expect(f.attack(first)).toBe("accepted");
+  expect(f.shots()).toHaveLength(1);
+  expect(f.attack(second)).toBe("accepted");
+  expect(f.shots()).toHaveLength(0);
+  f.advance();
+  const targets = () => f.shots().map((shot) => f.kernel.world.get(shot, ShotIntent, "target"));
+  expect(targets()).toEqual([second]);
+  f.advance(2);
+  expect(targets()).toEqual([second]);
+  expect(f.kernel.world.get(f.state(), WeaponState, "remaining")).toBe(0);
+  f.advance(2);
+  expect(f.shots()).toHaveLength(0);
 });
 
 test("hidden and removed targets cancel pending burst without spending RNG or resetting the last-shot reload", () => {

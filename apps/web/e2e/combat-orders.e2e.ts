@@ -180,18 +180,38 @@ test("original soldiers pursue, hold and attack-move through normal HUD/worker o
     });
     expect(held.after).toEqual(held.before);
     expect(held.errors).toEqual([]);
+    await page.evaluate(() => {
+      const f = Reflect.get(window, "combatOrderFixture") as Fixture;
+      f.ground(14, 24);
+    });
+    const preview = () =>
+      page.evaluate(() => (Reflect.get(window, "combatOrderFixture") as Fixture).formation());
+    await page.mouse.move(60, 60);
+    await page.mouse.down({ button: "right" });
+    await page.evaluate(() =>
+      (Reflect.get(window, "combatOrderFixture") as Fixture).ground(16, 24),
+    );
+    await page.mouse.move(155, 60);
+    const line = await preview();
+    expect(line?.slots).toHaveLength(built.soldiers.length);
+    expect(line?.facing).toBe(49152);
+    await page.mouse.up({ button: "right" });
+    expect(await preview()).toBeUndefined();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (Reflect.get(window, "combatOrderFixture") as Fixture)
+            .state()!
+            .snapshot.entities.filter(
+              (row) => row.force === 0 && row.definition.endsWith("/collective-soldier"),
+            )
+            .map((row) => row.order?.x)
+            .sort(),
+        ),
+      )
+      .toEqual(line!.slots.map((slot) => slot.x).sort());
     await page.evaluate(async () => {
       const f = Reflect.get(window, "combatOrderFixture") as Fixture;
-      const units = f
-        .state()!
-        .snapshot.entities.filter(
-          (row) => row.force === 0 && row.definition.endsWith("/collective-soldier"),
-        );
-      await f.command("unit.move", {
-        entities: units.map((row) => row.handle),
-        x: 15 * 1024 + 512,
-        y: 24 * 1024 + 512,
-      });
       await f.step(100);
       f.ground(40, 35);
     });

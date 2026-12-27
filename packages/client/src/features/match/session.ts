@@ -6,6 +6,7 @@ import {
   type createAudioMixer,
   createMapPresentation,
   createPlacementOverlay,
+  createRangeOverlay,
   createRenderer,
   LEVEL_HEIGHT,
   resourceInstances,
@@ -26,6 +27,7 @@ import {
   saveMapHash,
   saveStore,
 } from "../load-game";
+import type { LanMatch } from "../multiplayer/match";
 import { createMatchGuidance } from "../onboarding/match";
 import { postMatchScreen } from "../post-match";
 import { createCameraRecording } from "../replays/cameras";
@@ -74,7 +76,9 @@ export function createNormalSession(
   },
   audio?: ReturnType<typeof createAudioMixer>,
   draft?: DraftSkirmishSource,
+  lan?: LanMatch,
 ) {
+  const ownForce = lan?.force ?? 0;
   const content = draft?.content ?? installedContent;
   const assets =
     draft?.assets ??
@@ -95,6 +99,7 @@ export function createNormalSession(
   let latest: OfflineState | undefined;
   let hud: ReturnType<typeof createMatchHud> | undefined;
   let footprint: ReturnType<typeof createPlacementOverlay> | undefined;
+  let ranges: ReturnType<typeof createRangeOverlay> | undefined;
   let resultScreen: ReturnType<typeof postMatchScreen> | undefined;
   let minimap: ReturnType<typeof createMinimap> | undefined;
   let nativeHud: ReturnType<typeof mountNativeMatchHud> | undefined;
@@ -175,7 +180,9 @@ export function createNormalSession(
       edgeScroll: next.edgeScroll,
       reducedMotion: next.reducedMotion,
     });
+    const refreshRanges = next.unitRanges !== preferences.unitRanges;
     preferences = next;
+    if (refreshRanges) hud?.update();
     applyInterfaceScale(next);
   };
   const clock = createPresentationClock();
@@ -191,10 +198,12 @@ export function createNormalSession(
     interaction?.dispose();
     nativeHud?.dispose();
     match?.dispose();
+    lan?.dispose();
     matchAudio?.dispose();
     announcer?.dispose();
     presentation?.dispose();
     footprint?.dispose();
+    ranges?.dispose();
     art?.dispose();
     renderer?.dispose();
     delete canvas.dataset.session;
@@ -225,10 +234,11 @@ export function createNormalSession(
       ready && !state.paused && root.style.visibility !== "hidden",
     );
     if (!ready) return;
-    if (!resultScreen && !draft && renderer)
+    if (!resultScreen && !draft && !lan && renderer)
       cameraRecording.capture(state.snapshot.tick, renderer.camera.capturePose());
     canvas.dataset.tick = String(state.snapshot.tick);
     canvas.dataset.entities = String(state.snapshot.entities.length);
+    if (lan) label("[data-lan-notice]", lan.status());
     label(
       "[data-credits]",
       text("ui.match.credits", { value: state.snapshot.banks?.[0]?.resources.credits ?? "—" }),
@@ -245,7 +255,7 @@ export function createNormalSession(
       const value = state.snapshot.banks?.[0]?.resources[resource] ?? 0;
       if (element) {
         element.hidden = value === 0;
-        element.textContent = text("ui.hud.stock", { name: text(name), value });
+        label(`[data-${selector}]`, text("ui.hud.stock", { name: text(name), value }));
       }
     }
     label(
@@ -300,35 +310,37 @@ export function createNormalSession(
       resultScreen = postMatchScreen(
         root,
         state.snapshot.victory,
-        0,
-        rematch,
+        ownForce,
+        lan ? undefined : rematch,
         home,
         state.snapshot.statistics,
-        async () => {
-          if (!match || disposed) return;
-          const record = await match.exportMatchRecord();
-          if (disposed) return;
-          const file = draft
-            ? record
-            : savedReplay(
-                record,
-                config,
-                state.snapshot.victory!.result!.winner,
-                cameraRecording.snapshot(),
+        lan
+          ? undefined
+          : async () => {
+              if (!match || disposed) return;
+              const record = await match.exportMatchRecord();
+              if (disposed) return;
+              const file = draft
+                ? record
+                : savedReplay(
+                    record,
+                    config,
+                    state.snapshot.victory!.result!.winner,
+                    cameraRecording.snapshot(),
+                  );
+              const url = URL.createObjectURL(
+                new Blob([`${JSON.stringify(file)}\n`], { type: "application/json" }),
               );
-          const url = URL.createObjectURL(
-            new Blob([`${JSON.stringify(file)}\n`], { type: "application/json" }),
-          );
-          replayUrls.add(url);
-          const anchor = document.createElement("a");
-          anchor.href = url;
-          anchor.download = `open-neo-rts-replay-tick-${record.tick}.json`;
-          anchor.click();
-          setTimeout(() => {
-            URL.revokeObjectURL(url);
-            replayUrls.delete(url);
-          }, 1000);
-        },
+              replayUrls.add(url);
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download = `open-neo-rts-replay-tick-${record.tick}.json`;
+              anchor.click();
+              setTimeout(() => {
+                URL.revokeObjectURL(url);
+                replayUrls.delete(url);
+              }, 1000);
+            },
         resultDefinitions,
         persistence?.replay
           ? async () => {
@@ -394,15 +406,19 @@ export function createNormalSession(
         return undefined;
       });
       applyPreferences(preferences);
-      const spawn = loaded.definition.spawns.find((spawn) => spawn.id === config.yourSpawn);
+      const spawn = loaded.definition.spawns.find(
+        (spawn) => spawn.id === (ownForce === 1 ? config.otherSpawn : config.yourSpawn),
+      );
       if (!spawn) throw new Error(text("ui.skirmish.spawn-error"));
       const x = spawn.position[0] as number,
         y = spawn.position[1] as number;
-      renderer.camera.target.set(
-        x * CELL_SIZE,
-        (loaded.grid.level[y * loaded.grid.width + x] ?? 0) * LEVEL_HEIGHT,
-        y * CELL_SIZE,
-      );
+      renderer.camera.restorePose({
+        ...renderer.camera.capturePose(),
+        x: x * CELL_SIZE,
+        y: (loaded.grid.level[y * loaded.grid.width + x] ?? 0) * LEVEL_HEIGHT,
+        z: y * CELL_SIZE,
+        radius: 40,
+      });
       art = createMapPresentation(
         renderer.scene,
         loaded.grid,
@@ -429,7 +445,7 @@ export function createNormalSession(
       });
       announcer = createMatchAnnouncer({
         ...ANNOUNCER,
-        force: 0,
+        force: ownForce,
         definitions: new Map(uiCatalog.map(({ gameplay }) => [gameplay.id, gameplay])),
         groups: (index) => hud?.groupMembers(index) ?? [],
         mixer: audio,
@@ -466,7 +482,7 @@ export function createNormalSession(
       presentation.setForceColor(1, "#3c93d9");
       const activePresentation = presentation;
       renderer.scene.onBeforeRenderObservable.add(() => {
-        if (ready && !draft && latest && !latest.snapshot.victory?.result)
+        if (ready && !draft && !lan && latest && !latest.snapshot.victory?.result)
           cameraRecording.capture(latest.snapshot.tick, renderer!.camera.capturePose());
         if (ready && root.style.visibility !== "hidden") audio?.listen(renderer!.camera);
         announcer?.frame(
@@ -484,13 +500,16 @@ export function createNormalSession(
         if (minimap?.frame(performance.now())) nativeHud?.frame();
       });
       progress(3);
-      match = createOfflineMatch(update, failed);
-      await match.init({
-        setup,
-        seat: 1,
-        mode: "controlled",
-        ...(persistence?.saved && { savedMatch: persistence.saved.match }),
-      });
+      if (lan) await lan.init(update, failed);
+      else {
+        match = createOfflineMatch(update, failed);
+        await match.init({
+          setup,
+          seat: 1,
+          mode: "controlled",
+          ...(persistence?.saved && { savedMatch: persistence.saved.match }),
+        });
+      }
       if (disposed) return;
       if (!latest) throw new Error(text("ui.loading.failed"));
       progress(4);
@@ -502,11 +521,15 @@ export function createNormalSession(
         root.querySelector(".match-top strong")!.textContent = text("ui.editor.skirmish-title");
         root.querySelector("[data-leave]")!.textContent = text("ui.editor.skirmish-return");
       }
-      const activeMatch = match,
-        activeRenderer = renderer;
+      if (lan) root.querySelector("[data-pause]")?.remove();
+      const activeRenderer = renderer;
+      const command = lan?.command ?? match?.command;
+      if (!command) throw new Error(text("ui.loading.failed"));
       for (const [attribute, icon] of [
         ["credits", "credits"],
         ["materials", "materials"],
+        ["industrial", "surge"],
+        ["salvage", "salvage"],
         ["power", "power"],
         ["population", "population"],
         ["time", "clock"],
@@ -527,15 +550,15 @@ export function createNormalSession(
         const button = root.querySelector<HTMLButtonElement>(`[data-${attribute}]`);
         if (button) decorateAction(button, icon);
       }
-      const saveNotice = document.createElement("span");
-      saveNotice.setAttribute("role", "status");
-      saveNotice.setAttribute("data-save-notice", "");
-      root.querySelector(".match-top")?.append(saveNotice);
+      const notice = document.createElement("span");
+      notice.setAttribute("role", "status");
+      notice.setAttribute(lan ? "data-lan-notice" : "data-save-notice", "");
+      root.querySelector(".match-top")?.append(notice);
       const toggle = async () => {
         if (!latest || busy || disposed || latest.snapshot.victory?.result) return;
         busy = true;
         try {
-          await activeMatch.pause(!latest.paused);
+          await match?.pause(!latest.paused);
         } catch (error) {
           if (!latest?.snapshot.victory?.result) failed(error);
         } finally {
@@ -568,9 +591,9 @@ export function createNormalSession(
         surrender.disabled = true;
         try {
           hud?.cancel();
-          if (latest?.paused) await activeMatch.pause(false);
+          if (latest?.paused) await match?.pause(false);
           if (disposed) return false;
-          const result = await activeMatch.command("match.surrender", { force: 0 });
+          const result = await command("match.surrender", { force: ownForce });
           if (disposed) return false;
           if (result !== "accepted" && !latest?.snapshot.victory?.result) {
             actionText(surrender, text("ui.result.surrender-refused"));
@@ -585,17 +608,20 @@ export function createNormalSession(
         }
       };
       surrender.addEventListener("click", () => void surrenderMatch(), { signal: signal.signal });
-      footprint = createPlacementOverlay(renderer.scene, loaded.grid, "#81d4ed");
+      footprint = createPlacementOverlay(renderer.scene, loaded.grid);
+      ranges = createRangeOverlay(renderer.scene, loaded.grid);
       hud = createMatchHud(
         canvas,
         root,
         {
           catalog: uiCatalog,
           roster: draft?.roster ?? firstPlayableRoster,
-          resources: setup.map?.resources ?? [],
-          force: 0,
+          map: setup.map,
+          force: ownForce,
           forceIdentity: (force) => ({
-            label: text(force === 0 ? "ui.skirmish.you" : "ui.skirmish.opponent"),
+            label: lan
+              ? text(force === ownForce ? "ui.lan.you" : "ui.lan.opponent", { team: force + 1 })
+              : text(force === ownForce ? "ui.skirmish.you" : "ui.skirmish.opponent"),
             color: force === 0 ? "#d8443a" : "#3c93d9",
           }),
           populationCap: config.popCap,
@@ -603,15 +629,17 @@ export function createNormalSession(
           select: activePresentation.select,
           pick: activePresentation.pick,
           pickCell: activeRenderer.pickCell,
-          command: activeMatch.command,
+          formation: activePresentation.waypoints.formation,
+          command,
+          ranges: (unit) => ranges?.accept(preferences.unitRanges ? unit : undefined),
           paused: () =>
             !!latest?.paused || busy || !!menu?.isOpen() || !!latest?.snapshot.victory?.result,
-          preview: (cells) =>
+          preview: (advice) =>
             footprint?.accept(
-              cells
+              advice
                 ? {
-                    ok: true,
-                    cells: cells.filter(
+                    ok: advice.reason === "clear",
+                    cells: advice.cells.filter(
                       (cell) =>
                         cell.x >= 0 &&
                         cell.y >= 0 &&
@@ -620,6 +648,7 @@ export function createNormalSession(
                     ),
                   }
                 : null,
+              advice?.reason === "unseen" ? "#81d4ed" : undefined,
             ),
           fail: failed,
           present: () => nativeHud?.update(),
@@ -634,7 +663,7 @@ export function createNormalSession(
         {
           terrain: loaded.grid,
           definitions: content.catalog.definitions,
-          force: 0,
+          force: ownForce,
           colors: new Map([
             [0, "#d8443a"],
             [1, "#3c93d9"],
@@ -670,7 +699,7 @@ export function createNormalSession(
         guidance = createMatchGuidance(
           root,
           {
-            force: 0,
+            force: ownForce,
             definitions: content.catalog.definitions,
             selection: activePresentation.selection,
             manual: (definition) => {
@@ -747,8 +776,9 @@ export function createNormalSession(
               ended: !!latest.snapshot.victory?.result,
             },
           available: () => ready && !disposed && !busy,
-          pause: activeMatch.pause,
-          speed: activeMatch.speed,
+          multiplayer: !!lan,
+          pause: (paused) => match?.pause(paused) ?? Promise.resolve(),
+          speed: (speed) => match?.speed(speed) ?? Promise.resolve(),
           controls: (enabled) => {
             activeRenderer.camera.setInputEnabled(enabled);
             // Pause replies arrive before modal teardown; refresh command availability on restoration.
@@ -760,11 +790,11 @@ export function createNormalSession(
           leave: leaveMatch,
           surrender: surrenderMatch,
           focus: () => canvas.focus({ preventScroll: true }),
-          save: draft ? undefined : (name) => persist("manual", name),
+          save: draft || lan ? undefined : (name) => persist("manual", name),
           saveName,
           manualLabel: draft ? text("ui.editor.skirmish-installed-manual") : undefined,
           load: persistence?.load,
-          quicksave: draft ? undefined : () => persist("quick", text("ui.saves.quick")),
+          quicksave: draft || lan ? undefined : () => persist("quick", text("ui.saves.quick")),
           quickload:
             persistence &&
             (async () => {
@@ -821,12 +851,13 @@ export function createNormalSession(
               (event.code !== "Escape" && event.target.closest("button,a")))
           )
             return;
-          if (matchesBinding(bindings, "pause", event)) {
+          if (!lan && matchesBinding(bindings, "pause", event)) {
             event.preventDefault();
             void toggle();
             return;
           }
           if (
+            !lan &&
             (matchesBinding(bindings, "speedUp", event) ||
               matchesBinding(bindings, "speedDown", event)) &&
             latest
@@ -843,10 +874,10 @@ export function createNormalSession(
                   ),
                 )
               ];
-            if (next !== undefined) void activeMatch.speed(next).catch(failed);
+            if (next !== undefined) void match?.speed(next).catch(failed);
             return;
           }
-          if (matchesBinding(bindings, "quicksave", event)) {
+          if (!lan && matchesBinding(bindings, "quicksave", event)) {
             event.preventDefault();
             void persist("quick", text("ui.saves.quick")).catch((error) => {
               if (!disposed)
@@ -895,8 +926,10 @@ export function createNormalSession(
       );
       canvas.setAttribute("aria-label", text("ui.match.map-label"));
       canvas.tabIndex = 0;
-      if (!draft) cameraRecording.capture(latest.snapshot.tick, renderer.camera.capturePose());
-      if (!persistence?.saved) await match.pause(false);
+      if (!draft && !lan)
+        cameraRecording.capture(latest.snapshot.tick, renderer.camera.capturePose());
+      if (lan) lan.loaded();
+      else if (!persistence?.saved) await match?.pause(false);
       if (disposed) return;
       ready = true;
       canvas.dataset.mode = "controlled";
@@ -908,7 +941,7 @@ export function createNormalSession(
         });
       };
       // shortcut: three wall-clock slots every three minutes; expose cadence with future save preferences.
-      if (!draft) {
+      if (!draft && !lan) {
         autosave = setInterval(auto, 3 * 60 * 1000);
         if (!persistence?.saved) auto();
       }
@@ -923,11 +956,15 @@ export function createNormalSession(
     ready: initialize(),
     dispose: release,
     pause: () => match?.pause(true) ?? Promise.resolve(),
-    confirmExit: (kind: MatchExit) =>
-      disposed || !ready || latest?.snapshot.victory?.result
-        ? Promise.resolve(true)
-        : (menu?.confirmExit(kind) ?? Promise.resolve(false)),
+    confirmExit: async (kind: MatchExit) => {
+      if (disposed || !ready || latest?.snapshot.victory?.result) return true;
+      if (!lan) return menu?.confirmExit(kind) ?? false;
+      if (!window.confirm(text("ui.lan.leave"))) return false;
+      lan.leave();
+      return true;
+    },
     hasUnsavedProgress: () =>
+      !lan &&
       !disposed &&
       ready &&
       !latest?.snapshot.victory?.result &&

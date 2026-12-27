@@ -8,10 +8,13 @@
   ],
   "scripts": {
     "dev": "turbo run dev",
+    "host": "bun run build && bun apps/server/src/index.ts",
     "build": "turbo run build",
+    "preview": "PORT=8787 bun apps/server/src/index.ts",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:browsers": "playwright test",
+    "test:alpha": "WEB_ALPHA=1 playwright test --project=chromium --workers=1 native-menu.e2e.ts skirmish-flow.e2e.ts match-results.e2e.ts",
     "check": "biome check .",
     "fix": "biome check --write .",
     "neo": "bun apps/cli/src/index.ts"

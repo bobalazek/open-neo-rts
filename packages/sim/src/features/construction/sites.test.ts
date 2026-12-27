@@ -396,7 +396,7 @@ test("clearance uses a legal exterior goal when the nearest side is blocked by h
   expect(sites(kernel)).toHaveLength(1);
   expect(kernel.world.query(ConstructionRequest)).toHaveLength(0);
   expect(kernel.economy?.balance(0)?.credits).toBe(400);
-  expect(checkpointHash(kernel)).toBe("3cc3d35a8ac588e3");
+  expect(checkpointHash(kernel)).toBe("54c2a4b3c150ec20");
 });
 
 test("clearance skips a legal but disconnected exterior goal", () => {

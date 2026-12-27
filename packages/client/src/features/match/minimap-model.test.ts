@@ -77,6 +77,33 @@ test("spoken captions replace their matching observed notice without losing aler
   expect(notices.entries()).toHaveLength(1);
 });
 
+test("damage and speech share a single refreshed marker per fight, keeping distant attacks separate", () => {
+  const notices = createMatchNotices(0, definitions, 8, 8);
+  const squad = [
+    live("a", unit.id, 0, 1, 1),
+    live("b", unit.id, 0, 5, 1),
+    live("c", unit.id, 0, 7, 7),
+  ];
+  notices.update({ ...snapshot(), entities: squad });
+  const damage = (tick: number, health: number) =>
+    notices.update({
+      ...snapshot(),
+      tick,
+      entities: squad.map((actor) => ({ ...actor, health })),
+    });
+  damage(1, 90);
+  notices.announce("Force under attack", { x: 5, y: 1 }, "under-attack");
+  damage(10, 80);
+  expect(notices.entries()).toMatchObject([{ label: "Force under attack", x: 5 }, { x: 7 }]);
+  damage(110, 70);
+  expect(notices.entries()).toMatchObject([
+    { tick: 110, x: 7 },
+    { tick: 110, x: 1 },
+  ]);
+  expect(notices.next()?.x).toBe(7);
+  expect(notices.next()?.x).toBe(1);
+});
+
 test("Force notices use only observed own damage, actual readiness and permitted deaths", () => {
   const notices = createMatchNotices(0, definitions, 8, 8);
   const first = {

@@ -78,7 +78,7 @@ export function postMatchScreen(
   root: HTMLElement,
   victory: VictorySnapshot,
   force: number,
-  rematch: () => void,
+  rematch: (() => void) | undefined,
   home: () => void,
   statistics?: ForceStatisticsSnapshot[],
   saveReplay?: () => Promise<void>,
@@ -138,7 +138,8 @@ export function postMatchScreen(
   if (statistics) mountDetailedStatistics(dialog, scroll, statistics, definitions);
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
   dialog.addEventListener("cancel", (event) => event.preventDefault());
-  dialog.querySelector("[data-rematch]")!.addEventListener("click", rematch);
+  if (rematch) dialog.querySelector("[data-rematch]")!.addEventListener("click", rematch);
+  else dialog.querySelector("[data-rematch]")?.remove();
   dialog.querySelector("[data-home]")!.addEventListener("click", home);
   if (saveReplay) {
     const button = document.createElement("button"),

@@ -39,6 +39,9 @@ export interface UnitMove extends AppendOrder {
   x: number;
   /** Subcells. */
   y: number;
+  /** Second endpoint of a directed formation line, in subcells. */
+  endX?: number;
+  endY?: number;
 }
 
 /** Drops each unit's orders. */
@@ -153,52 +156,53 @@ const IDS: Field = { each: ID, max: MAX_ORDER_ENTITIES };
 const POSITION: Field = [0, MAP_SUBCELLS - 1];
 const SPAWNABLE = /^([a-z0-9-]+\.)?(unit|structure|prop):[a-z0-9-]+(\/[a-z0-9-]+)?$/;
 
-const PAYLOAD_FIELDS: { [T in CommandType]: { [K in keyof Omit<Payloads[T], "append">]: Field } } =
-  {
-    "commander.activate": { entity: ID, ability: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
-    "unit.load": { entities: IDS, entity: ID },
-    "unit.unload": { entity: ID },
-    "unit.cancelQueued": { item: ID },
-    "unit.editQueued": { item: ID, x: POSITION, y: POSITION },
-    "match.surrender": { force: ID },
-    "economy.sell": { entity: ID },
-    "economy.repair": { entity: ID, builders: IDS },
-    "economy.salvage": { entity: ID, builders: IDS },
-    "economy.cancelRepair": { entity: ID },
-    "unit.harvest": { entities: IDS },
-    "production.enqueue": {
-      entity: ID,
-      definition: /^([a-z0-9-]+\.)?unit:[a-z0-9-]+(\/[a-z0-9-]+)?$/,
-    },
-    "production.cancel": { item: ID },
-    "production.rally": { entity: ID, x: POSITION, y: POSITION },
-    "unit.attack": { entities: IDS, entity: ID },
-    "economy.assistConstruction": { entity: ID, builders: IDS },
-    "economy.build": {
-      definition: /^([a-z0-9-]+\.)?structure:[a-z0-9-]+(\/[a-z0-9-]+)?$/,
-      force: ID,
-      builders: IDS,
-      x: POSITION,
-      y: POSITION,
-      facing: [0, 0xffff],
-    },
-    "economy.cancelConstruction": { entity: ID },
-    "debug.spawn": {
-      definition: SPAWNABLE,
-      force: ID,
-      x: POSITION,
-      y: POSITION,
-      facing: [0, 0xffff],
-    },
-    "debug.setHealth": { entity: ID, health: [0, INT32_MAX] },
-    "debug.remove": { entity: ID },
-    "unit.move": { entities: IDS, x: POSITION, y: POSITION },
-    "unit.attackMove": { entities: IDS, x: POSITION, y: POSITION },
-    "unit.stop": { entities: IDS },
-    "unit.hold": { entities: IDS },
-    "unit.deploy": { entities: IDS },
-    "economy.power": { entity: ID, enabled: [0, 1] },
-  };
+const PAYLOAD_FIELDS: {
+  [T in CommandType]: { [K in keyof Omit<Payloads[T], "append" | "endX" | "endY">]: Field };
+} = {
+  "commander.activate": { entity: ID, ability: /^[a-z0-9]+(-[a-z0-9]+)*$/ },
+  "unit.load": { entities: IDS, entity: ID },
+  "unit.unload": { entity: ID },
+  "unit.cancelQueued": { item: ID },
+  "unit.editQueued": { item: ID, x: POSITION, y: POSITION },
+  "match.surrender": { force: ID },
+  "economy.sell": { entity: ID },
+  "economy.repair": { entity: ID, builders: IDS },
+  "economy.salvage": { entity: ID, builders: IDS },
+  "economy.cancelRepair": { entity: ID },
+  "unit.harvest": { entities: IDS },
+  "production.enqueue": {
+    entity: ID,
+    definition: /^([a-z0-9-]+\.)?unit:[a-z0-9-]+(\/[a-z0-9-]+)?$/,
+  },
+  "production.cancel": { item: ID },
+  "production.rally": { entity: ID, x: POSITION, y: POSITION },
+  "unit.attack": { entities: IDS, entity: ID },
+  "economy.assistConstruction": { entity: ID, builders: IDS },
+  "economy.build": {
+    definition: /^([a-z0-9-]+\.)?structure:[a-z0-9-]+(\/[a-z0-9-]+)?$/,
+    force: ID,
+    builders: IDS,
+    x: POSITION,
+    y: POSITION,
+    facing: [0, 0xffff],
+  },
+  "economy.cancelConstruction": { entity: ID },
+  "debug.spawn": {
+    definition: SPAWNABLE,
+    force: ID,
+    x: POSITION,
+    y: POSITION,
+    facing: [0, 0xffff],
+  },
+  "debug.setHealth": { entity: ID, health: [0, INT32_MAX] },
+  "debug.remove": { entity: ID },
+  "unit.move": { entities: IDS, x: POSITION, y: POSITION },
+  "unit.attackMove": { entities: IDS, x: POSITION, y: POSITION },
+  "unit.stop": { entities: IDS },
+  "unit.hold": { entities: IDS },
+  "unit.deploy": { entities: IDS },
+  "economy.power": { entity: ID, enabled: [0, 1] },
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -230,6 +234,10 @@ function rejection(input: unknown, debug: boolean): Rejection | undefined {
     (!QUEUED_ORDER_TYPES.some((order) => order === type) || !matches(payload.append, [0, 1]))
   )
     return "bad_payload";
+  if ((type === "unit.move" || type === "unit.attackMove") && Object.hasOwn(payload, "endX")) {
+    if (payload.x === payload.endX && payload.y === payload.endY) return "bad_payload";
+    fields.push(["endX", POSITION], ["endY", POSITION]);
+  }
   if (Object.keys(payload).length !== fields.length + Number(append)) return "bad_payload";
   if (!fields.every(([k, f]) => Object.hasOwn(payload, k) && matches(payload[k], f)))
     return "bad_payload";

@@ -47,7 +47,15 @@ export function validateCombatState(context: CanonicalValidation): void {
     }
   }
   for (const id of rows(AttackMoveOrder)) {
-    actor(id);
+    check(
+      world.get(id, AttackMoveOrder, "arrival") <=
+        (world.get(id, AttackMoveOrder, "pace") ? 65536 : 0),
+      `attack-move ${id} has an invalid heading`,
+    );
+    check(
+      world.get(id, AttackMoveOrder, "pace") <= actor(id).speed,
+      `attack-move ${id} exceeds unit speed`,
+    );
     check(world.get(id, AttackMoveOrder, "paused") <= 1, `attack-move order ${id} is invalid`);
     for (const field of ["x", "y"] as const) {
       const value = world.get(id, AttackMoveOrder, field);

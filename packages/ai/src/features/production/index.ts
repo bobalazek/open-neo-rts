@@ -223,13 +223,29 @@ export function basicSkirmishProgram(
     }
     if (memory.stage === 4) {
       const armyEntities = own.filter(
-        (entity) => definitions.get(entity.definition)?.role === "combat",
+        (entity) =>
+          definitions.get(entity.definition)?.role === "combat" &&
+          definitions.get(entity.definition)?.weapons?.length &&
+          !entity.constructionSite,
       );
-      const scoutHandle = armyEntities.find((entity) => !shouldRetreat(view, entity))?.handle;
+      const ready = armyEntities.filter((entity) => !shouldRetreat(view, entity));
       while (cursor < armyEntities.length) {
         if (!work.take()) return { state: { ...state, cursor, memory }, commands };
         const entity = armyEntities[cursor++];
-        const command = entity && army(view, entity, armyEntities.length, scoutHandle);
+        const command = entity && army(view, entity, ready.length, ready[0]?.handle);
+        if (command?.type === "unit.move" || command?.type === "unit.attackMove") {
+          // Keep the per-actor work budget, but send a shared destination as one squad order.
+          const group = commands.find(
+            (other) =>
+              other.type === command.type &&
+              other.payload.x === command.payload.x &&
+              other.payload.y === command.payload.y,
+          );
+          if (group?.type === "unit.move" || group?.type === "unit.attackMove") {
+            group.payload.entities.push(...command.payload.entities);
+            continue;
+          }
+        }
         if (command) commands.push(command);
       }
       memory.orders = memory.orders.filter((order) => entities.has(order.handle));

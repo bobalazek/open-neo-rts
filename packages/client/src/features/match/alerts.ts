@@ -45,7 +45,17 @@ export function createMatchNotices(
     point.y < height;
   function add(kind: NoticeKind, point: MapPoint, entity?: string, label?: string) {
     if (!legal(point)) return false;
-    // Coalesce repeated fire on one actor for five seconds; retain at most eight notices.
+    // Keep one clickable location per fight. A spoken caption can upgrade a generic hit.
+    if (kind === "under-attack") {
+      const nearby = notices.find(
+        (entry) => entry.kind === kind && (entry.x - point.x) ** 2 + (entry.y - point.y) ** 2 <= 25,
+      );
+      if (nearby) {
+        if (tick - nearby.tick < 100 && (!label || label === nearby.label)) return false;
+        notices = notices.filter((entry) => entry !== nearby);
+        entity ??= nearby.entity;
+      }
+    }
     if (
       entity &&
       notices.some((n) => n.entity === entity && n.kind === kind && tick - n.tick < 100)

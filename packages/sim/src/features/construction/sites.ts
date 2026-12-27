@@ -131,17 +131,43 @@ const stockFields = {
   "salvage-points": "salvagePoints",
 } as const;
 
-function footprint(kernel: Kernel, definitions: readonly Definition[], entity: number) {
-  const world = kernel.world;
-  const definition = definitions[world.get(entity, Template, "definition")];
+export function structureFootprint(
+  definition: Definition | undefined,
+  x: number,
+  y: number,
+  facing: number,
+) {
   const [w = 1, d = 1] = definition?.footprint ?? [];
-  const turned = (((world.get(entity, Transform, "facing") >>> 14) + 3) & 1) !== 0;
+  const turned = (((facing >>> 14) + 3) & 1) !== 0;
   return {
-    x: Math.floor(world.get(entity, Transform, "x") / 1024),
-    y: Math.floor(world.get(entity, Transform, "y") / 1024),
+    x: Math.floor(x / 1024),
+    y: Math.floor(y / 1024),
     width: turned ? d : w,
     depth: turned ? w : d,
   };
+}
+
+export function providesBuildRadius(definition: Definition) {
+  return (
+    kind(definition) === "structure" &&
+    definition.role !== "extractor" &&
+    !definition.nodeKinds?.length
+  );
+}
+
+/** Callers supply only completed friendly providers. Cell coordinates are grid indices. */
+export function withinBuildRadius(
+  target: Definition | undefined,
+  cell: { x: number; y: number },
+  providers: readonly ReturnType<typeof structureFootprint>[],
+) {
+  if (target?.role === "extractor" && target.nodeKinds?.length) return true;
+  const radius = target?.role === "defense" || target?.role === "wall" ? 3 : 6;
+  return providers.some((provider) => {
+    const dx = cell.x - Math.max(provider.x, Math.min(cell.x, provider.x + provider.width - 1));
+    const dy = cell.y - Math.max(provider.y, Math.min(cell.y, provider.y + provider.depth - 1));
+    return dx * dx + dy * dy <= radius * radius;
+  });
 }
 
 function inRadius(
@@ -151,8 +177,6 @@ function inRadius(
   cells: readonly SpawnCell[],
 ) {
   const target = definitions.find((definition) => definition.id === build.definition);
-  if (target?.role === "extractor" && target.nodeKinds?.length) return true;
-  const radius = target?.role === "defense" || target?.role === "wall" ? 3 : 6;
   const world = kernel.world;
   const providers = world
     .query(Template, Transform, OwnerForce)
@@ -160,21 +184,20 @@ function inRadius(
       const definition = definitions[world.get(id, Template, "definition")];
       return (
         definition &&
-        kind(definition) === "structure" &&
-        definition.role !== "extractor" &&
-        !definition.nodeKinds?.length &&
+        providesBuildRadius(definition) &&
         world.get(id, OwnerForce, "force") === build.force &&
         !world.has(id, ConstructionSite)
       );
     })
-    .map((id) => footprint(kernel, definitions, id));
-  return cells.every((cell) =>
-    providers.some((provider) => {
-      const dx = cell.x - Math.max(provider.x, Math.min(cell.x, provider.x + provider.width - 1));
-      const dy = cell.y - Math.max(provider.y, Math.min(cell.y, provider.y + provider.depth - 1));
-      return dx * dx + dy * dy <= radius * radius;
-    }),
-  );
+    .map((id) =>
+      structureFootprint(
+        definitions[world.get(id, Template, "definition")],
+        world.get(id, Transform, "x"),
+        world.get(id, Transform, "y"),
+        world.get(id, Transform, "facing"),
+      ),
+    );
+  return cells.every((cell) => withinBuildRadius(target, cell, providers));
 }
 
 /** Normal construction alone owns payment and site creation; previews and debug spawning never call it. */
