@@ -3,6 +3,7 @@ import type { Command, Payloads } from "../../commands";
 import { checkpointHash, step } from "../../kernel";
 import { createMatch, type MatchSetup } from "../../match";
 import { createProjection } from "../../projection";
+import { createMatchSnapshot, restoreMatchSnapshot } from "../../snapshots";
 import { flatMap } from "../../testing/maps";
 import { HoldPosition } from "../combat";
 import { ConstructionSite } from "../construction";
@@ -78,8 +79,15 @@ const depot: Definition = {
   exits: [{ side: "south", cell: [0, 1] }],
 };
 
-function fixture(expires?: number) {
-  const definitions = [headquarters, builder, unit, building, truck, depot];
+function fixture(expires?: number, builderSpeed = builder.speed) {
+  const definitions = [
+    headquarters,
+    { ...builder, speed: builderSpeed },
+    unit,
+    building,
+    truck,
+    depot,
+  ];
   const setup: MatchSetup = {
     seed: 3,
     debug: false,
@@ -148,6 +156,142 @@ function fixture(expires?: number) {
   return { kernel, world, setup, soldier, builders, command, ticks, spawn };
 }
 const point = (x: number, y: number) => ({ x: x * 1024 + 512, y: y * 1024 + 512 });
+
+test("squads keep distinct slots through a queued attack-move, in either selection order", () => {
+  const run = (reverse: boolean) => {
+    const f = fixture(undefined, 512);
+    const ids = [f.soldier, ...f.builders];
+    const entities = reverse ? [...ids].reverse() : [...ids, f.soldier];
+    expect(f.command("unit.move", { entities, ...point(20, 10) })).toBe("accepted");
+    expect(f.world.get(f.soldier, MoveIntent, "pace")).toBe(512);
+    expect(new Set(ids.map((id) => f.world.get(id, MoveIntent, "y"))).size).toBe(3);
+    expect(f.command("unit.attackMove", { entities, ...point(0, 39), append: 1 })).toBe("accepted");
+    const queued = ids.map((id) => {
+      const row = f.kernel.orders?.rows(id)[0];
+      if (!row) throw new Error("Missing queued squad waypoint");
+      expect(f.world.get(row, QueuedOrder, "pace")).toBe(512);
+      return [f.world.get(row, QueuedOrder, "x"), f.world.get(row, QueuedOrder, "y")];
+    });
+    expect(new Set(queued.map(([x]) => x)).size).toBe(3);
+    expect(queued.flat().every((value) => value >= 512 && value <= 39 * 1024 + 512)).toBe(true);
+    const restored = restoreMatchSnapshot(createMatchSnapshot(f.kernel, f.setup), f.setup);
+    f.ticks(36);
+    expect(f.world.get(f.soldier, MoveIntent, "attackMove")).toBe(1);
+    expect(f.world.get(f.soldier, MoveIntent, "pace")).toBe(512);
+    f.ticks(100);
+    while (restored.tick < f.kernel.tick) step(restored, []);
+    expect(checkpointHash(restored)).toBe(checkpointHash(f.kernel));
+    expect(
+      ids.map((id) => [f.world.get(id, Transform, "x"), f.world.get(id, Transform, "y")]),
+    ).toEqual(queued);
+    return checkpointHash(f.kernel);
+  };
+  const hash = run(false);
+  expect(run(true)).toBe(hash);
+  expect(hash).toBe("cf24528a0f5605fb");
+});
+
+test("directed lines survive save and queue, then pivot in place when reversed", () => {
+  const f = fixture();
+  const entities = [f.soldier, ...f.builders];
+  const start = point(17, 19),
+    end = point(23, 19);
+  const line = { entities, ...start, endX: end.x, endY: end.y };
+  for (const invalid of [
+    { endX: end.x },
+    { endY: end.y },
+    { endX: -1, endY: end.y },
+    { endX: start.x, endY: start.y },
+  ])
+    expect(f.command("unit.move", { entities, ...start, ...invalid })).toBe("bad_payload");
+  expect(f.command("unit.move", line)).toBe("accepted");
+  expect(
+    f.command("unit.attackMove", { entities, ...end, endX: start.x, endY: start.y, append: 1 }),
+  ).toBe("accepted");
+  const restored = restoreMatchSnapshot(createMatchSnapshot(f.kernel, f.setup), f.setup);
+  f.ticks(45);
+  while (restored.tick < f.kernel.tick) step(restored, []);
+  expect(checkpointHash(restored)).toBe(checkpointHash(f.kernel));
+  const positions = () => entities.map((id) => f.world.get(id, Transform, "x"));
+  const before = positions();
+  expect([...before].sort((a, b) => a - b)).toEqual([start.x, point(20, 19).x, end.x]);
+  for (const id of entities) {
+    expect(f.world.has(id, MoveIntent)).toBe(false);
+    expect(f.world.get(id, Transform, "y")).toBe(start.y);
+    expect(f.world.get(id, Transform, "facing")).toBe(16384);
+  }
+  expect(f.command("unit.move", line)).toBe("accepted");
+  f.ticks(5);
+  expect(positions()).toEqual(before);
+  expect(entities.map((id) => f.world.get(id, Transform, "facing"))).toEqual([49152, 49152, 49152]);
+});
+
+test("a column steers around a stationary friend without moving it or abandoning its slots", () => {
+  const f = fixture(undefined, 128);
+  const a = f.spawn(1, 0, 13, 22),
+    b = f.spawn(1, 0, 13, 25),
+    parked = f.spawn(1, 0, 18, 22);
+  const target = point(25, 22);
+  f.command("unit.move", { entities: [a, b], ...target, endX: target.x, endY: point(25, 25).y });
+  const distance = () =>
+    (f.world.get(a, Transform, "x") - point(18, 22).x) ** 2 +
+    (f.world.get(a, Transform, "y") - point(18, 22).y) ** 2;
+  for (let i = 0; i < 130; i++) {
+    f.ticks(1);
+    expect(distance()).toBeGreaterThanOrEqual(256 ** 2);
+  }
+  expect(f.world.get(parked, Transform, "y")).toBe(point(18, 22).y);
+  expect(f.world.get(parked, Transform, "x")).toBe(point(18, 22).x);
+  expect(f.world.get(a, Transform, "x")).toBe(target.x);
+  expect(f.world.get(a, Transform, "y")).toBe(target.y);
+});
+
+test("head-on formations pass on opposite sides and reach their assigned rows", () => {
+  const f = fixture(undefined, 128);
+  const send = (from: number, to: number) => {
+    const entities = [f.spawn(1, 0, from, 20), f.spawn(1, 0, from, 24)];
+    expect(
+      f.command("unit.move", {
+        entities,
+        ...point(to, 20),
+        endX: point(to, 24).x,
+        endY: point(to, 24).y,
+      }),
+    ).toBe("accepted");
+    return entities;
+  };
+  const east = send(14, 22);
+  const west = send(22, 14);
+  const x = (id: number) => f.world.get(id, Transform, "x");
+  const y = (id: number) => f.world.get(id, Transform, "y");
+  let closest = 8 * 1024;
+  for (let i = 0; i < 100; i++) {
+    f.ticks(1);
+    for (const id of east)
+      for (const other of west)
+        closest = Math.min(closest, Math.abs(x(id) - x(other)) + Math.abs(y(id) - y(other)));
+  }
+  expect(closest).toBeGreaterThan(512);
+  expect(east.map(x)).toEqual([point(22, 20).x, point(22, 24).x]);
+  expect(west.map(x)).toEqual([point(14, 20).x, point(14, 24).x]);
+  expect(east.map(y)).toEqual([point(22, 20).y, point(22, 24).y]);
+  expect(west.map(y)).toEqual(east.map(y));
+});
+
+test("overlapping squad members open a gap without blocking each other or slowing a solo order", () => {
+  const f = fixture(undefined, 128);
+  const leader = f.spawn(1, 0, 15, 15),
+    follower = f.spawn(1, 0, 15, 15);
+  f.command("unit.move", { entities: [leader, follower], ...point(29, 15) });
+  f.ticks(20);
+  const x = (id: number) => f.world.get(id, Transform, "x");
+  expect(x(follower)).toBeGreaterThan(point(15, 15).x);
+  expect(x(leader) - x(follower)).toBeGreaterThanOrEqual(800);
+  f.ticks(130);
+  expect([x(leader), x(follower)]).toEqual([point(29, 15).x, point(29, 15).x]);
+  f.command("unit.move", { entities: [follower], ...point(15, 15) });
+  expect(f.world.get(follower, MoveIntent, "pace")).toBe(0);
+});
 
 test("Shift waypoints follow the current move independently, then Hold blocks later queued work", () => {
   const f = fixture();

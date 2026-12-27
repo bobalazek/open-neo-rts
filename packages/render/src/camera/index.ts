@@ -125,10 +125,11 @@ export function createRtsCamera(scene: Scene, canvas: HTMLCanvasElement, bounds:
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      if (!enabled || blocksPointer(e.clientX, e.clientY)) return;
+      if (e.defaultPrevented || !enabled || blocksPointer(e.clientX, e.clientY)) return;
       if (e.button === 0) selecting = true;
       if (e.button !== 1 && e.button !== 2) return;
       e.preventDefault();
+      canvas.focus({ preventScroll: true });
       drag = { id: e.pointerId, button: e.button, x: e.clientX, y: e.clientY, moved: false };
       canvas.setPointerCapture(e.pointerId);
     },

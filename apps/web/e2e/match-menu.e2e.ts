@@ -55,12 +55,15 @@ test("shared device settings preview, cancel, persist and apply live across inte
   await page.getByLabel("Interface scale", { exact: true }).selectOption("125");
   await page.getByLabel("Camera pan speed", { exact: true }).selectOption("150");
   await page.getByLabel("Edge scrolling", { exact: true }).press("Space");
+  await page.getByLabel("Selected unit ranges", { exact: true }).press("Space");
   await page.getByLabel("Reduced camera motion", { exact: true }).press("Space");
   await page.getByRole("button", { name: "Apply and save" }).press("Enter");
   await expect(page.getByRole("status")).toHaveText("Settings saved on this device.");
   await page.reload();
   await expect(page.getByLabel("Interface scale", { exact: true })).toHaveValue("125");
+  await expect(page.getByLabel("Selected unit ranges", { exact: true })).not.toBeChecked();
   await page.getByRole("button", { name: "Reset to defaults" }).press("Enter");
+  await expect(page.getByLabel("Selected unit ranges", { exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Back", exact: true }).press("Enter");
   await expect
     .poll(() => page.evaluate(() => document.documentElement.style.fontSize))
@@ -76,15 +79,17 @@ test("shared device settings preview, cancel, persist and apply live across inte
   await expect(menu.getByLabel("Graphics preset", { exact: true })).toHaveValue("low");
   await expect(menu.getByLabel("Camera pan speed", { exact: true })).toHaveValue("150");
   await expect(menu.getByLabel("Edge scrolling", { exact: true })).not.toBeChecked();
+  await expect(menu.getByLabel("Selected unit ranges", { exact: true })).not.toBeChecked();
   await menu.getByLabel("Interface scale", { exact: true }).selectOption("75");
   await menu.getByRole("button", { name: "Apply and save" }).press("Enter");
   await menu.getByRole("button", { name: "Back", exact: true }).press("Enter");
   expect(await page.locator("#game").getAttribute("data-tick")).toBe(tick);
   await menu.getByRole("button", { name: "Resume match", exact: true }).press("Enter");
-  const centre = (await page.locator("#game").boundingBox())!.height / 2;
-  await page.mouse.move(620, centre - 25);
+  const { width, height } = (await page.locator("#game").boundingBox())!;
+  // The odd-width headquarters is centred half a cell west of the spawn.
+  await page.mouse.move(width / 2 - height * 0.05, height / 2 - 25);
   await page.mouse.down();
-  await page.mouse.move(660, centre + 25, { steps: 3 });
+  await page.mouse.move(width / 2 + height * 0.05, height / 2 + 25, { steps: 3 });
   await page.mouse.up();
   await expect(page.locator("[data-details]")).toContainText("Command Center");
   await page.getByRole("button", { name: "Match menu", exact: true }).press("Enter");

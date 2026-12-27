@@ -23,6 +23,7 @@ export { createFogPresentation } from "./fog";
 export { createDebugOverlays, type DebugOverlayVisibility } from "./overlays";
 export { createInteractionOutline } from "./overlays/interaction";
 export { createPlacementOverlay } from "./overlays/placement";
+export { createRangeOverlay, type UnitRanges } from "./overlays/ranges";
 export {
   type BattlefieldAction,
   type BattlefieldHudContent,

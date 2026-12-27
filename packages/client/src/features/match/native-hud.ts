@@ -168,7 +168,7 @@ export function mountNativeMatchHud(
     const modeText = root.querySelector("[data-mode]")?.textContent ?? "";
     const modeLabel =
       canvas.dataset.commandMode === "economy.build"
-        ? modeText.split(" · ").slice(0, 2).join(" · ")
+        ? modeText.split(" · ").slice(0, 3).join(" · ")
         : modeText.split(":")[0];
     const ping = root.querySelector<HTMLSelectElement>(".minimap-pings select");
     const mapActions = buttons(".minimap-controls > button,.minimap-pings button");
@@ -224,7 +224,7 @@ export function mountNativeMatchHud(
       },
       resources: [
         ...root.querySelectorAll<HTMLElement>(
-          ".match-top > span:not([data-save-notice],[data-time],[data-speed])",
+          ".match-top > span:not([role=status],[data-time],[data-speed])",
         ),
       ]
         .filter((node) => !node.hidden)
@@ -279,6 +279,7 @@ export function mountNativeMatchHud(
       },
       mode: canvas.dataset.commandMode ? `${modeLabel} · Shift · Esc` : "",
       feedback: [
+        root.querySelector("[data-lan-notice]")?.textContent,
         root.querySelector("[data-announcer]")?.textContent,
         root.querySelector<HTMLElement>("[data-result]")?.dataset.feedbackKey === "ui.hud.accepted"
           ? ""

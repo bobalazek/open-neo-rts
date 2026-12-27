@@ -107,7 +107,7 @@ export function createBattlefieldHud(
     return node;
   };
   const topFrame = frame("match status");
-  const objectiveLabel = text("match objective", 12, "#ddc382");
+  const objectiveLabel = text("match objective", 14, "#f5d894");
   const objectiveIcon = new Image("objective", localImages.objective);
   layer.addControl(objectiveIcon);
   const economy = frame("economy");
@@ -137,7 +137,7 @@ export function createBattlefieldHud(
   healthFill.isHitTestVisible = healthFill.isPointerBlocker = false;
   healthFill.background = "#83c391";
   healthFill.thickness = 0;
-  const healthLabel = text("selected health", 12, "#b5c0bf");
+  const healthLabel = text("selected health", 14, "#eff1e9");
   const mode = text("active command", 13, "#ddc382");
   const feedback = text("match feedback", 13, "#eff1e9");
   feedback.textWrapping = true;
@@ -309,15 +309,18 @@ export function createBattlefieldHud(
       image.isHitTestVisible = false;
       button.addControl(image);
     } else {
-      label = text(`${action.id} name`, 12, "#eff1e9", button);
+      label = text(`${action.id} name`, 13, "#eff1e9", button);
       label.text = action.label;
       label.textWrapping = true;
       label.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       label.width = "90%";
     }
-    const badge = text(`${action.id} count`, 11, "#eff1e9", button);
+    const badge = text(`${action.id} count`, 12, "#eff1e9", button);
     badge.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-    const key = text(`${action.id} key`, 10, "#ddc382", button);
+    const key = text(`${action.id} key`, 11, "#ffe09b", button);
+    badge.fontWeight = key.fontWeight = "bold";
+    badge.outlineWidth = key.outlineWidth = 2;
+    badge.outlineColor = key.outlineColor = "#10191e";
     key.text = action.key && action.key.length <= 2 ? action.key : "";
     badge.text = action.badge ?? "";
     let progress: Rectangle | undefined;
@@ -384,7 +387,7 @@ export function createBattlefieldHud(
       );
     }
     place(item.badge, width - 26, height - 18, 22, 15);
-    place(item.key, 3, 2, width - 6, 12);
+    place(item.key, 3, 1, width - 6, 14);
   }
   function layout() {
     if (!content) return;
@@ -479,7 +482,7 @@ export function createBattlefieldHud(
     if (hasSelection) {
       place(selectionName, profileX, dockY + 5, profileWidth - 30, 30 * scale);
       selectionName.textWrapping = true;
-      selectionName.fontSize = 13 * scale;
+      selectionName.fontSize = (compact ? 13 : 15) * scale;
       place(ownerColor, profileX, dockY + 42 * scale, 7 * scale, 7 * scale);
       place(
         selectionOwner,
@@ -489,7 +492,7 @@ export function createBattlefieldHud(
         25 * scale,
       );
       selectionOwner.textWrapping = true;
-      selectionOwner.fontSize = 11 * scale;
+      selectionOwner.fontSize = (compact ? 11 : 13) * scale;
       const multi = content.selection.types.length > 1;
       const typeWidth = multi ? profileWidth - 12 : 56 * scale;
       const typeHeight = multi ? Math.max(40, dockHeight - 104 * scale) : 56 * scale;
@@ -508,7 +511,7 @@ export function createBattlefieldHud(
           typeCell,
         );
       });
-      place(health, profileX, dockY + dockHeight - 33 * scale, profileWidth - 16, 4 * scale);
+      place(health, profileX, dockY + dockHeight - 34 * scale, profileWidth - 16, 6 * scale);
       place(
         healthFill,
         0,
@@ -518,7 +521,7 @@ export function createBattlefieldHud(
           ((profileWidth - 16) * content.selection.health) /
             Math.max(1, content.selection.maxHealth),
         ),
-        5 * scale,
+        6 * scale,
       );
       place(healthLabel, profileX, dockY + dockHeight - 26 * scale, profileWidth - 16, 20);
       position(
@@ -789,7 +792,7 @@ export function createBattlefieldHud(
         [next.status, statusWidgets],
       ] as const)
         for (const item of items) {
-          const label = text(item.id, 12);
+          const label = text(item.id, 14);
           const image = item.image ? new Image(`${item.id} icon`, item.image) : undefined;
           if (image) {
             image.isHitTestVisible = false;
@@ -831,6 +834,8 @@ export function createBattlefieldHud(
     objectiveLabel.text = next.objective.label;
     ownerColor.background = next.selection.color;
     health.isVisible = next.selection.maxHealth > 0;
+    const fraction = next.selection.health / Math.max(1, next.selection.maxHealth);
+    healthFill.background = fraction <= 0.25 ? "#ef7865" : fraction <= 0.5 ? "#f5c45c" : "#83c391";
     healthLabel.text = next.selection.maxHealth
       ? `${next.selection.health} / ${next.selection.maxHealth}`
       : "";

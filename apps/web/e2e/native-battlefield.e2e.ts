@@ -115,6 +115,38 @@ test("native battlefield integrates selected commands, recipes, circular map and
   expect(errors).toEqual([]);
 });
 
+test("battlefield right-drag can be cancelled or released as a formation order", async ({
+  page,
+}, info) => {
+  test.setTimeout(100_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Quick start local match", exact: true }).press("Enter");
+  const world = page.locator("#game");
+  await expect(world).toHaveAttribute("data-session", "ready", { timeout: 60_000 });
+  await world.focus();
+  await page.mouse.move(543, 296);
+  await page.mouse.down();
+  await page.mouse.move(980, 540, { steps: 5 });
+  await page.mouse.up();
+  const selection = page.locator("[data-summary]");
+  await expect(selection).toHaveAttribute("data-count", /^[2-9]$/);
+  const drag = async () => {
+    await page.mouse.move(490, 570);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(958, 570, { steps: 5 });
+  };
+  await drag();
+  await page.keyboard.press("Escape");
+  await page.mouse.up({ button: "right" });
+  await expect(selection).toHaveAttribute("data-count", /^[2-9]$/);
+  await expect(page.locator("[data-result]")).toBeEmpty();
+  await drag();
+  await page.screenshot({ path: info.outputPath("directed-formation.png") });
+  await page.mouse.up({ button: "right" });
+  await expect(page.locator("[data-result]")).toHaveText(/accepted/i);
+});
+
 test("Low graphics keeps terrain clicks, native refusal details and compact keyboard focus aligned", async ({
   page,
 }, info) => {

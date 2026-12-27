@@ -10,7 +10,19 @@ The [phase-1a exit](./phases/1a.md#exit-criteria) is met: PR #46 passed Bun and 
 
 The owner [authorized gameplay before performance acceptance](./decisions/2026-11-02-gameplay-before-performance.md) and [delegated provisional implementation choices](./decisions/2026-11-02-provisional-implementation-autonomy.md). Phase 1b remains unfinished; its FPS/native-key work is deferred. Choose coherent defaults, record them and keep building; human tasks are later tuning/review work rather than repeated approval stops.
 
-The owner now prioritizes the UI pass. Home uses [native Babylon GUI](./decisions/2026-11-03-native-menu.md), an original vector wordmark and an authored model display. [Skirmish setup](./decisions/2026-11-03-native-skirmish-setup.md) now uses native fields/actions and the authored map preview while preserving its validator and shared normal match path. Continue through the remaining game screens with keyboard/assistive access intact.
+The [single-player web alpha](../engineering/deployment-and-operations.md#single-player-web-alpha)
+packages the current skirmish for local browser playtests. A browser smoke test leaves
+the [human match exit](./phases/2.md#2-41--verify-the-human-versus-bot-exit) open.
+
+The [LAN prototype](../engineering/architecture.md#player-hosted-prototype)
+supports two humans on Training Grounds before dedicated hosting. Provisional
+choices include a [shared room browser for configured LAN hosts](../engineering/deployment-and-operations.md#shared-lan-room-browser),
+a host-controlled five-second countdown and a 30-second in-game reconnect window.
+Both players can cancel the countdown. A player who stays in the lobby after
+the other leaves keeps the room and invite until a new opponent joins.
+Internet matchmaking and Shared Command remain later work.
+
+Home uses [native Babylon GUI](./decisions/2026-11-03-native-menu.md), an original vector wordmark and an authored model display. [Skirmish setup](./decisions/2026-11-03-native-skirmish-setup.md) now uses native fields/actions and the authored map preview while preserving its validator and shared normal match path. Continue through the remaining game screens with keyboard/assistive access intact.
 
 [Settings and pause panels](./decisions/2026-11-03-native-settings-and-pause.md) now
 share native presentation while retaining their real preference and modal
@@ -50,6 +62,18 @@ open; most AI mirrors exceeded 25 simulated minutes.
 The [SIM60 clearance correction](./learnings/2026-11-05-construction-clearance-goals.md)
 skips obstructed exits when asking friendly units to leave a building footprint.
 The earlier SIM59 full-match qualification remains historical evidence.
+
+[SIM61 squad movement](./decisions/2026-12-27-squad-movement.md) adds spaced
+Move and Attack-move destinations, a shared speed cap, and mid-burst focus
+changes. The bot sends waves at four combat-ready units.
+[SIM62](./decisions/2026-12-27-formation-facing.md) adds right-drag width and
+facing, queued turns and local steering. Human match duration and roster use
+still need verification.
+
+The [gameplay HUD](../design/screens/match-hud.md#information-overlays) now
+shows selected unit weapon and sight ranges, including deployment modifiers.
+Placement previews reuse terrain and build-radius rules with visible blockers.
+The provisional range preference defaults on in skirmish and LAN matches.
 
 - [ ] [2-38b2 · Full save-validation and formatter parity](./phases/2.md#2-38--content-tools-and-playtest-slice). PR type: engine/tooling; shared export/provenance metadata, GLB conformance, Ogg framing/checksum/channel checks and [native decoding/sample checks](./decisions/2026-11-05-editor-audio-decoding.md) are implemented. Finish true-peak meter parity, source/schema freshness and exact project formatting before closing the whole definition-editing task.
 - [ ] [2-38d · Remaining asset editing](./phases/2.md#2-38--content-tools-and-playtest-slice). PR type: engine; [socket gizmos and checked GLB export](./decisions/2026-11-05-model-socket-editing.md), [native part sliders](./decisions/2026-11-05-model-part-controls.md), [part rotation rings](./decisions/2026-11-05-model-part-gizmos.md) and [material-slot assignments](./decisions/2026-11-05-model-material-mappings.md) are implemented. Add remaining editor tabs/validation.

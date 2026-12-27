@@ -195,9 +195,9 @@ describe("determinism", () => {
   test("golden hashes for a 300-tick scripted two-Force run", () => {
     const kernel = play(1);
     expect(kernel.checkpoints).toEqual([
-      { tick: 100, hash: "8cff891f90db636d" },
-      { tick: 200, hash: "cab7bea3cbcacb3b" },
-      { tick: 300, hash: "b67353abffe4854c" },
+      { tick: 100, hash: "7812166f5af1395e" },
+      { tick: 200, hash: "f4d62aff1c9c1aa2" },
+      { tick: 300, hash: "8407263dc6cc4ed2" },
     ]);
     expect(checkpointHash(kernel)).toBe(kernel.checkpoints[2]?.hash ?? "");
     expect(kernel.log.map((e) => e.result).filter((r) => r !== "accepted")).toEqual(["no_grant"]);

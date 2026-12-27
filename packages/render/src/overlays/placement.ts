@@ -4,11 +4,7 @@ import type { SpawnPlacement } from "@open-neo-rts/sim";
 import { CELL_SIZE, terrainHeight, waterHeight } from "../terrain";
 
 /** Default refusal colours follow copied worker results; an advisory footprint can supply a neutral colour. */
-export function createPlacementOverlay(
-  scene: Scene,
-  terrain: TerrainGrid,
-  footprintColor?: string,
-) {
+export function createPlacementOverlay(scene: Scene, terrain: TerrainGrid) {
   let mesh: Mesh | undefined;
   let disposed = false;
   function clear() {
@@ -16,7 +12,7 @@ export function createPlacementOverlay(
     mesh = undefined;
   }
   return {
-    accept(result: SpawnPlacement | null) {
+    accept(result: SpawnPlacement | null, footprintColor?: string) {
       clear();
       if (disposed || !result?.cells?.length) return;
       const positions: number[] = [],

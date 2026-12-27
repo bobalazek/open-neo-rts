@@ -150,12 +150,15 @@ export async function createMenuScene(
     const logoTop = short ? 16 : narrow ? 24 : Math.max(38, height * 0.065);
     const logoHeight = short ? 65 : narrow ? 104 : 138 * scale;
     const menuTop = landscape
-      ? Math.max(36, (height - menuHeight) / 2)
+      ? Math.max(4, (height - menuHeight) / 2)
       : short
         ? 142
         : narrow
-          ? Math.max(246, height - menuHeight - 166)
-          : Math.max(logoTop + logoHeight + 90, (height - menuHeight) / 2);
+          ? Math.max(200, height - menuHeight - 166)
+          : Math.max(
+              logoTop + logoHeight + (normal > 5 ? 66 : 90) * scale,
+              (height - menuHeight) / 2,
+            );
     place(left, 0, 0, narrow ? width : inset * 2 + menuWidth, height);
     left.alpha = narrow ? 0.18 : 0.96;
     place(logo, inset, logoTop, Math.min(textWidth, 350 * scale), logoHeight);
@@ -165,7 +168,7 @@ export async function createMenuScene(
     const footerCount = actions.filter((action) => action.secondary).length;
     const footerWidth = Math.min(
       125 * scale,
-      (width - inset * 2 - Math.max(0, footerCount - 1) * 7 * scale) / Math.max(1, footerCount),
+      (menuWidth - Math.max(0, footerCount - 1) * 7 * scale) / Math.max(1, footerCount),
     );
     for (let i = 0; i < actions.length; i++) {
       const action = actions[i]!,
@@ -179,6 +182,7 @@ export async function createMenuScene(
         y += rowHeight + 8;
       }
     }
+    note.isVisible = landscape || y + 12 + 134 * scale <= height;
     place(
       note,
       inset,
@@ -186,6 +190,7 @@ export async function createMenuScene(
       textWidth,
       (short ? 52 : 58) * scale,
     );
+    version.isVisible = landscape || y + 76 * scale <= height;
     place(version, inset, height - 76 * scale, menuWidth, 22 * scale);
     place(caption, width * 0.6, height - 60, width * 0.35, 40);
     caption.isVisible = modelLoaded && !narrow;
@@ -223,7 +228,9 @@ export async function createMenuScene(
       button.pointerOutAnimation = button.pointerUpAnimation;
       if (button.textBlock) {
         button.textBlock.textWrapping = true;
-        button.textBlock.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+        button.textBlock.textHorizontalAlignment = action.secondary
+          ? Control.HORIZONTAL_ALIGNMENT_CENTER
+          : Control.HORIZONTAL_ALIGNMENT_LEFT;
         button.textBlock.paddingLeft = action.secondary ? 0 : 18;
       }
       button.onPointerClickObservable.add(action.activate);

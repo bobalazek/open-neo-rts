@@ -15,7 +15,8 @@ import { RepairOrder } from "../construction/repair";
 import { HARVEST_STATUSES, Harvester, suspendHarvesting } from "../economy/harvesting";
 import { Health, OwnerForce, Template, Transform } from "../entities";
 import { Boarding } from "../entities/transport";
-import { MoveIntent } from "../movement";
+import { MoveIntent, setFormationMovement } from "../movement";
+import { formationSlots } from "../movement/formation";
 import { SalvageOrder } from "../salvage";
 
 export const MAX_QUEUED_ORDERS = 32;
@@ -27,6 +28,8 @@ export const QueuedOrder = defineComponent("QueuedOrder", {
   seat: "u32",
   kind: "u8",
   group: "u32",
+  pace: "u32",
+  arrival: "u32",
   target: "u32",
   x: "i32",
   y: "i32",
@@ -277,8 +280,14 @@ export class UnitOrders {
         actors.some((actor) => world.get(actor, OwnerForce, "force") !== command.payload.force))
     )
       return "bad_payload";
+    // Queued rows execute independently, so assign the group while it is still together.
+    const formation =
+      command.type === "unit.move" || command.type === "unit.attackMove"
+        ? formationSlots(kernel, this.setup.definitions, actors, command.payload)
+        : undefined;
     let group = 0;
     for (const actor of actors) {
+      const slot = formation?.slots.get(actor);
       const row = world.create();
       if (!group) group = row;
       world.add(row, QueuedOrder, {
@@ -286,9 +295,11 @@ export class UnitOrders {
         seat: command.seat,
         kind: QUEUED_ORDER_TYPES.indexOf(command.type),
         group: command.type === "economy.build" ? group : row,
+        pace: formation?.pace ?? 0,
+        arrival: formation?.arrival ?? 0,
         target,
-        x: "x" in payload ? payload.x : 0,
-        y: "y" in payload ? payload.y : 0,
+        x: slot?.x ?? ("x" in payload ? payload.x : 0),
+        y: slot?.y ?? ("y" in payload ? payload.y : 0),
         definition,
         force: world.get(actor, OwnerForce, "force"),
         facing: "facing" in payload ? payload.facing : 0,
@@ -418,6 +429,13 @@ export class UnitOrders {
       let reason = jobs.every((job) => this.allowed(command.seat, job))
         ? this.handlers.get(command.type)?.(kernel, command)
         : "no_grant";
+      if (!reason && (command.type === "unit.move" || command.type === "unit.attackMove"))
+        setFormationMovement(
+          kernel,
+          world.get(row, QueuedOrder, "actor"),
+          world.get(row, QueuedOrder, "pace"),
+          world.get(row, QueuedOrder, "arrival"),
+        );
       if (
         (!reason || reason === "placement_failed") &&
         command.type === "unit.unload" &&
@@ -475,6 +493,8 @@ export class UnitOrders {
         if (point) {
           world.set(job, QueuedOrder, "x", point.x);
           world.set(job, QueuedOrder, "y", point.y);
+          world.set(job, QueuedOrder, "pace", 0);
+          world.set(job, QueuedOrder, "arrival", 0);
           world.set(job, QueuedOrder, "reason", 0);
         } else world.destroy(job);
       }

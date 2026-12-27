@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --hot src/index.ts",
     "start": "bun src/index.ts",
     "typecheck": "tsc && tsc -p tsconfig.test.json",
     "test": "bun test --pass-with-no-tests"

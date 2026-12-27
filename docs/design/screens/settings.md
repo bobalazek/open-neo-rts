@@ -3,9 +3,10 @@
 **Route:** `/settings`, or as an overlay from the [in-game menu](in-game-menu.md)
 
 The implemented graphics preset, interface scale, camera speed, mouse camera
-sensitivity, inverted drag rotation, edge scrolling
-and reduced camera motion controls now use native Babylon GUI at both entry
-points. Their existing validation and versioned device storage remain unchanged.
+sensitivity, inverted drag rotation, edge scrolling, selected unit ranges
+and reduced camera motion controls use native Babylon GUI at both entry points.
+Use **Selected unit ranges** to preview the [weapon and sight guides](match-hud.md#information-overlays).
+Version three enables guides by default and preserves earlier device choices on migration.
 Changes preview live; Back or closing the match menu restores the last saved
 preferences. Failed storage writes restore saved preferences and show the error.
 Descriptions are visible alongside fields and keyboard focus scrolls them into
@@ -19,7 +20,7 @@ draft. Grid and provisional WASD presets replace the draft; import/export uses
 bounded versioned JSON. Conflicts name the affected actions and block Apply.
 Only a successful Apply changes active controls and device storage. Back keeps
 the prior profile, including when a write fails. Current controls in a match
-shows actual assignments and links to the same editor. Mouse/overlay options
+shows actual assignments and links to the same editor. Further overlay options
 and unimplemented action categories remain later work.
 
 Audio now previews separate master/music/effects/unit-voice/announcer/interface/

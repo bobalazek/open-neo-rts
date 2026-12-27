@@ -13,6 +13,7 @@ import { canonicalJson } from "../../snapshots/schema";
 import { type Definition, OwnerForce, Template, Transform } from "../entities";
 import { MoveIntent, MovementFailure } from ".";
 import { type AnchorGrid, indexAnchors } from "./anchor-search";
+import { formationSteering } from "./formation";
 import { compileNavigation, type NavigationObject } from "./navigation";
 import { PathScheduler } from "./path-scheduler";
 import { labelReachability } from "./reachability";
@@ -210,17 +211,22 @@ export class TerrainMovement {
     }
     const attempts = route.repaths + (stuck ? 1 : 0);
     const attackMove = this.kernel.world.get(id, MoveIntent, "attackMove");
+    const pace = this.kernel.world.get(id, MoveIntent, "pace");
+    const arrival = this.kernel.world.get(id, MoveIntent, "arrival");
     this.cancel(id);
     this.kernel.world.remove(id, MoveIntent);
-    this.plan(id, route.requested, "repath", attempts);
-    if (this.kernel.world.has(id, MoveIntent))
+    this.plan(id, route.requested, "repath", attempts, !!arrival);
+    if (this.kernel.world.has(id, MoveIntent)) {
       this.kernel.world.set(id, MoveIntent, "attackMove", attackMove);
+      this.kernel.world.set(id, MoveIntent, "pace", pace);
+      this.kernel.world.set(id, MoveIntent, "arrival", arrival);
+    }
   }
 
-  order(id: number, target: Point): void {
+  order(id: number, target: Point, pivot = false): void {
     if (!this.kernel.world.isAlive(id) || !this.kernel.world.has(id, Transform)) return;
     if (this.kernel.unitModes?.active(id)) return;
-    this.plan(id, target, "order", 0);
+    this.plan(id, target, "order", 0, pivot);
   }
 
   /** Logistics selects reachable stock/docks instead of accepting movement's nearest-goal fallback. */
@@ -271,7 +277,13 @@ export class TerrainMovement {
     );
   }
 
-  private plan(id: number, target: Point, kind: "order" | "repath", repaths: number): void {
+  private plan(
+    id: number,
+    target: Point,
+    kind: "order" | "repath",
+    repaths: number,
+    pivot: boolean,
+  ): void {
     const world = this.kernel.world;
     const definition = this.definitionOf(id);
     const found = this.definitions[definition] as Definition;
@@ -313,10 +325,11 @@ export class TerrainMovement {
       bounded.x % 1024 === 512 &&
       bounded.y % 1024 === 512 &&
       this.cell(target) === goal;
-    if (certifiedStart && bounded.x === position.x && bounded.y === position.y) return;
+    const here = certifiedStart && bounded.x === position.x && bounded.y === position.y;
+    if (here && !pivot) return;
     const preparing = !(certifiedStart && certifiedGoal && labels[start] === labels[goal]);
     world.add(id, MoveIntent, bounded);
-    const direct = !preparing && uniform && grid.barriers.length === 0;
+    const direct = !!here || (!preparing && uniform && grid.barriers.length === 0);
     this.routes.set(id, {
       definition,
       goal: preparing ? -1 : goal,
@@ -406,45 +419,50 @@ export class TerrainMovement {
       }
       route.searching = result.status === "searching";
     }
+    let steer: ReturnType<typeof formationSteering> | undefined;
     for (const [id, route] of [...this.routes].sort(([a], [b]) => a - b)) {
       if (this.kernel.disabled?.(id)) continue;
       const position = this.position(id);
       while (route.path[0]?.x === position.x && route.path[0]?.y === position.y) route.path.shift();
       const waypoint = route.path[0];
+      const definition = this.definitions[route.definition] as Definition;
+      const arrival = world.get(id, MoveIntent, "arrival");
       if (!waypoint) {
         if (!route.searching) {
+          if (arrival && definition.turnRate && this.turn(id, arrival - 1, definition.turnRate))
+            continue;
           world.remove(id, MoveIntent);
           this.cancel(id);
         }
         continue;
       }
-      const definition = this.definitions[route.definition] as Definition;
       const percent =
         definition.domain === "air"
           ? 100
           : (this.profile(route.definition).grid.speedPercent[this.cell(position)] as number);
       const slow = this.kernel.slowPerMille?.(id) ?? 0;
-      const speed = Math.floor((definition.speed * percent * (1000 - slow)) / 100000);
+      const pace = world.get(id, MoveIntent, "pace");
+      const speed = Math.floor(((pace || definition.speed) * percent * (1000 - slow)) / 100000);
       const dx = waypoint.x - position.x;
       const dy = waypoint.y - position.y;
-      const facing = world.get(id, Transform, "facing");
-      const turn = ((atan2(dy, dx) - facing + 0x8000) & 0xffff) - 0x8000;
-      const step = Math.max(0 - definition.turnRate, Math.min(definition.turnRate, turn));
-      world.set(id, Transform, "facing", (facing + step) & 0xffff);
-      if (step !== turn) {
-        if (step !== 0) route.stuck = 0;
+      if (this.turn(id, atan2(dy, dx), definition.turnRate)) {
+        if (definition.turnRate) route.stuck = 0;
         else if (!(slow && !speed)) this.stalled(id, route);
         continue;
       }
       if (slow && !speed) continue;
       const distance = isqrt(dx * dx + dy * dy);
-      const next =
+      let next =
         distance <= speed
           ? waypoint
           : {
               x: position.x + divFloor(2 * dx * speed + distance, 2 * distance),
               y: position.y + divFloor(2 * dy * speed + distance, 2 * distance),
             };
+      if (pace && speed && definition.domain !== "air") {
+        steer ??= formationSteering(this.kernel, this.definitions);
+        next = steer(id, position, waypoint, this.profile(route.definition).grid, speed) ?? next;
+      }
       if (
         definition.domain !== "air" &&
         !clearSegment(this.profile(route.definition).grid, position, next)
@@ -458,11 +476,20 @@ export class TerrainMovement {
         this.stalled(id, route);
       else route.stuck = 0;
       if (next.x === waypoint.x && next.y === waypoint.y) route.path.shift();
-      if (!route.searching && route.path.length === 0) {
+      if (!arrival && !route.searching && route.path.length === 0) {
         world.remove(id, MoveIntent);
         this.cancel(id);
       }
     }
+  }
+
+  private turn(id: number, heading: number, rate: number): boolean {
+    const { world } = this.kernel;
+    const facing = world.get(id, Transform, "facing");
+    const turn = ((heading - facing + 0x8000) & 0xffff) - 0x8000;
+    const step = Math.max(-rate, Math.min(rate, turn));
+    world.set(id, Transform, "facing", (facing + step) & 0xffff);
+    return step !== turn;
   }
 
   hashInto(h: Hasher): void {

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { FreeCamera, Mesh, NullEngine, Scene, Vector3 } from "@babylonjs/core";
-import { parseTerrain } from "@open-neo-rts/content";
+import { parseTerrain, SURFACES } from "@open-neo-rts/content";
 import { createTerrain } from ".";
-import { buildTerrainGeometry, CELL_SIZE, CHUNK_SIZE } from "./mesh";
+import { buildTerrainGeometry, CELL_SIZE, CHUNK_SIZE, LEVEL_HEIGHT } from "./mesh";
 
 test("distant terrain reduces flat interiors while preserving joins, boundaries and mesh ownership", () => {
   const grid = parseTerrain(32, 32, {}, "temperate");
@@ -53,8 +53,25 @@ test("distant terrain reduces flat interiors while preserving joins, boundaries 
           grid.surface[neighbour] !== grid.surface[cell]
         );
       });
-      if (edge || joins || x < 0 || y < 0 || x >= 32 || y >= 32)
-        expect(quads.has([...chunk.terrain.positions.slice(i, i + 12)].join(","))).toBe(true);
+      if (edge || joins || x < 0 || y < 0 || x >= 32 || y >= 32) {
+        const face = chunk.terrain.positions.subarray(i, i + 12);
+        if (quads.has(face.join(","))) continue;
+        // Only grass blades wholly inside one dry tile may disappear at a join.
+        expect(grid.surface[cell]).toBe(SURFACES.indexOf("grass"));
+        expect(grid.water[cell]).toBe(0);
+        expect(grid.ramp[cell]).toBe(0);
+        const h = (grid.level[cell] ?? 0) * LEVEL_HEIGHT;
+        expect(face[1]).toBeCloseTo(h);
+        expect(face[4]).toBeCloseTo(h);
+        expect(face[7]).toBeGreaterThan(h + 0.01);
+        expect(face[10]).toBe(face[7]);
+        for (const k of [0, 3, 6, 9]) {
+          expect(face[k]).toBeGreaterThan(x * CELL_SIZE);
+          expect(face[k]).toBeLessThan((x + 1) * CELL_SIZE);
+          expect(face[k + 2]).toBeGreaterThan(y * CELL_SIZE);
+          expect(face[k + 2]).toBeLessThan((y + 1) * CELL_SIZE);
+        }
+      }
     }
   }
   const engine = new NullEngine();

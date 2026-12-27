@@ -16,7 +16,7 @@ export interface Palette {
 export const PALETTES: Record<Biome, Palette> = {
   temperate: {
     surfaces: {
-      grass: 0x6fae4a,
+      grass: 0x628851,
       dirt: 0x9a7650,
       sand: 0xd8c48a,
       rock: 0x8c8c88,

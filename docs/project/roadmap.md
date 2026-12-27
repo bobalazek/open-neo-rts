@@ -4,6 +4,12 @@ Build only what the current phase lists. The design and engineering docs describ
 
 The owner [authorized functional phase-2 gameplay before the remaining phase-1b performance acceptance](./decisions/2026-11-02-gameplay-before-performance.md). Phase 1b remains open; its unfinished acceptance does not block independent gameplay tasks. The existing exit criteria remain unchanged.
 
+The [single-player web alpha](../engineering/deployment-and-operations.md#single-player-web-alpha)
+packages a browser build for local phase-2 playtests. At the owner's
+request, a [player-hosted LAN prototype](../engineering/architecture.md#player-hosted-prototype)
+also brings a Training Grounds 1v1 and a room browser for linked LAN hosts
+forward. Dedicated online play remains in phase 3.
+
 ## Phases
 
 | Phase                      | Deliverable                                                                                                                                                                                                                                                                                                                                                            | Rough effort*          |

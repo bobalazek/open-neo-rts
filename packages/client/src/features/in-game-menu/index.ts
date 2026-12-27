@@ -12,6 +12,7 @@ import { createExitPrompt, type MatchExit } from "./exit";
 export function createInGameMenu(
   root: HTMLElement,
   options: {
+    multiplayer?: boolean;
     state: () => { paused: boolean; speed: number; ended: boolean } | undefined;
     available: () => boolean;
     pause: (paused: boolean) => Promise<unknown>;
@@ -71,7 +72,13 @@ export function createInGameMenu(
     }
     if (!dialog.open) return;
     status!.textContent = text(
-      options.state()?.paused ? "ui.menu.paused" : pending ? "ui.menu.pausing" : "ui.menu.running",
+      options.multiplayer
+        ? "ui.lan.running"
+        : options.state()?.paused
+          ? "ui.menu.paused"
+          : pending
+            ? "ui.menu.pausing"
+            : "ui.menu.running",
     );
     if (pane === "menu" || pane === "save")
       for (const control of dialog.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
@@ -115,6 +122,11 @@ export function createInGameMenu(
     settings = undefined;
     pane = "menu";
     body!.innerHTML = `<nav aria-label="${text("ui.menu.title")}"><button type="button" class="primary" data-resume>${text("ui.menu.resume")}</button><label>${text("ui.menu.speed")}<select data-game-speed>${NORMAL_GAME_SPEEDS.map((speed, index) => `<option value="${speed}">${text(["ui.menu.slow", "ui.menu.normal", "ui.menu.fast", "ui.menu.faster"][index] as "ui.menu.normal")} (${speed}×)</option>`).join("")}</select></label><button type="button" data-objectives>${text("ui.menu.objectives")}</button><button type="button" disabled data-unavailable title="${text("ui.menu.saves-unavailable")}">${text("ui.menu.save")}</button><button type="button" disabled data-unavailable title="${text("ui.menu.saves-unavailable")}">${text("ui.menu.load")}</button><button type="button" data-restart>${text("ui.menu.restart")}</button><button type="button" data-settings>${text("ui.settings.title")}</button><button type="button" data-keys>${text("ui.menu.keys")}</button><button type="button" data-surrender>${text("ui.result.surrender")}</button><button type="button" data-leave-menu>${text("ui.match.leave")}</button></nav>`;
+    if (options.multiplayer) {
+      body?.querySelector("[data-game-speed]")?.closest("label")?.remove();
+      for (const button of body?.querySelectorAll("[data-unavailable],[data-restart]") ?? [])
+        button.remove();
+    }
     const unavailable = body!.querySelectorAll<HTMLButtonElement>("[data-unavailable]");
     const save = unavailable[0],
       load = unavailable[1];
@@ -298,7 +310,7 @@ export function createInGameMenu(
         dialog.open &&
         !pending &&
         pane === "menu" &&
-        options.state()?.paused &&
+        (options.multiplayer || options.state()?.paused) &&
         !ended()
       )
         manualPane(definition);

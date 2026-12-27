@@ -254,6 +254,35 @@ Debris, ragdolls and destruction visuals may use Babylon's physics plugin (or Jo
 
 ## 8. Server and replication
 
+### Player-hosted prototype
+
+The [LAN host](./deployment-and-operations.md#player-hosted-lan-games) runs on
+one player's machine. A single Bun process serves the built game and a
+same-origin WebSocket endpoint at `/rooms`. The prototype uses Bun's built-in
+transport for a trusted network. It checks protocol, simulation and gameplay
+versions before admission. Only listed rooms with a free seat appear.
+The [shared LAN browser](./deployment-and-operations.md#shared-lan-room-browser)
+can show rooms from explicitly configured hosts. The directory polls their
+local listings once for all connected browsers. It forwards no game traffic.
+Following a link opens the other host's lobby with a fresh connection.
+Each game has two human seats, fixed Training Grounds settings and an isolated
+Bun Worker. Both players must be ready before seat one can start the five-second
+countdown. The server owns the timer. Withdrawing readiness cancels it. If a
+player leaves before loading, the remaining player takes seat one, keeps the
+same room code and must ready up again with the new opponent. A listed room
+returns to the browser when the seat opens. The server creates the worker
+when the countdown completes and advances time once both clients have loaded.
+
+The worker assigns ticks and command sequence numbers, resolves handles against
+the issuing seat's projection and runs the normal simulation at 20 ticks per second.
+Clients receive controlled views every tick, with run-length
+encoding for visibility and ground fire. A tab stores its own reconnect token in
+session storage. A disconnected seat surrenders after 30 seconds. When both players
+disconnect or the game ends, the host releases the room. Rooms and results live
+in memory only.
+
+### Dedicated server target
+
 The dedicated server owns lobby admission, the content/engine version handshake, permissions, command rate limits, world updates, AI, visibility filtering, snapshots, lobby lifecycle and results. It validates every action, including player-to-force permissions and post-defeat grants. Each match is one isolated simulation world. Replay logs and periodic snapshots are persisted; the first LAN/local prototype needs no database.
 
 **Colyseus** (0.18, via its Bun transport `@colyseus/bun-websockets`) handles the session layer: rooms, lobby state, matchmaking, seat reservation and reconnection.

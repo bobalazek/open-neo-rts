@@ -101,6 +101,18 @@ export function hash2(a: number, b: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+/** Broad patches span chunk edges. The same field tints the near and distant mesh. */
+function meadow(x: number, y: number, grass: RGB): RGB {
+  const u = x / 5,
+    v = y / 5;
+  const i = Math.floor(u),
+    j = Math.floor(v);
+  const row = (z: number) =>
+    ((hash2(i, z) & 255) * (1 - (u - i)) + (hash2(i + 1, z) & 255) * (u - i)) / 255;
+  const dry = row(j) * (1 - (v - j)) + row(j + 1) * (v - j);
+  return [grass[0] + dry * 0.21, grass[1] + dry * 0.09, grass[2] - dry * 0.045];
+}
+
 /** Grid index of a cell; cells in the border repeat the nearest edge cell. */
 function sample(g: TerrainGrid, x: number, y: number): number {
   const cx = x < 0 ? 0 : x >= g.width ? g.width - 1 : x;
@@ -260,9 +272,16 @@ export function buildTerrainGeometry(g: TerrainGrid, distant = false): ChunkGeom
           if (merge) for (const next of [i + 1, i + g.width, i + g.width + 1]) merged.add(next);
           const dark = x >= 0 && y >= 0 && x < g.width && y < g.height ? 1 : BORDER_SHADE;
           const { surfaces, cliff, shallow, deep } = palettes[g.biome[i] ?? 0] ?? fallback;
-          const color = surfaces[g.surface[i] ?? 0] ?? surfaces[0] ?? cliff;
-          const tone = (dx: number, dy: number) =>
-            SHADES[hash2(x + dx, y + dy) % SHADES.length] ?? 1;
+          const baseColor = surfaces[g.surface[i] ?? 0] ?? surfaces[0] ?? cliff;
+          const grass =
+            BIOMES[g.biome[i] ?? 0] === "temperate" &&
+            SURFACES[g.surface[i] ?? 0] === "grass" &&
+            g.water[i] === WATER.none;
+          const color = grass ? meadow(x, y, baseColor) : baseColor;
+          const tone = (dx: number, dy: number) => {
+            const value = SHADES[hash2(x + dx, y + dy) % SHADES.length] ?? 1;
+            return grass ? 1 + (value - 1) * 0.45 : value;
+          };
           const shade =
             (merge ? (tone(0, 0) + tone(1, 0) + tone(0, 1) + tone(1, 1)) / 4 : tone(0, 0)) * dark;
           const h = [0, 1, 2, 3].map((k) => corner(x, y, k));
@@ -277,7 +296,7 @@ export function buildTerrainGeometry(g: TerrainGrid, distant = false): ChunkGeom
             land.quad([x0, hnw, z0, x0, hsw, ze, xe, hse, ze, xe, hne, z0], color, shade);
           } else {
             const t = hnw + BEVEL;
-            const b = BEVEL;
+            const b = grass ? BEVEL * 0.45 : BEVEL;
             land.quad(
               [x0 + b, t, z0 + b, x0 + b, t, ze - b, xe - b, t, ze - b, xe - b, t, z0 + b],
               color,
@@ -303,6 +322,35 @@ export function buildTerrainGeometry(g: TerrainGrid, distant = false): ChunkGeom
               color,
               shade,
             );
+            // Sparse blade clusters share the ground mesh and disappear at distance.
+            const seed = hash2(x, y);
+            if (grass && !distant && dark === 1 && seed % 4 === 1) {
+              const px = x0 + 0.4 + ((seed >>> 8) % 12) / 10;
+              const pz = z0 + 0.4 + ((seed >>> 16) % 12) / 10;
+              for (let k = -1; k <= 1; k++) {
+                const left = px + k * 0.12;
+                const top = t + (k === 0 ? 0.21 : 0.14);
+                const tip = left + k * 0.05;
+                land.quad(
+                  [
+                    left,
+                    t,
+                    pz,
+                    left + 0.09,
+                    t,
+                    pz,
+                    tip + 0.09,
+                    top,
+                    pz - 0.12,
+                    tip,
+                    top,
+                    pz - 0.12,
+                  ],
+                  color,
+                  0.84 + k * 0.15,
+                );
+              }
+            }
           }
 
           const waterKind = isRamp ? WATER.none : (g.water[i] ?? WATER.none);

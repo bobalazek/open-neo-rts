@@ -75,7 +75,22 @@ describe("terrain geometry", () => {
     expect(CHUNK_SIZE).toBe(16);
   });
 
-  test("a flat map is bevelled tops plus the outer skirt only", () => {
+  test("small grass details are confined to dry, near temperate tiles", () => {
+    const g = grid(8, 8);
+    const raised = (distant = false) =>
+      buildTerrainGeometry(g, distant).some(({ terrain }) =>
+        terrain.positions.some((value, i) => i % 3 === 1 && value > 0),
+      );
+    expect(raised()).toBe(true);
+    expect(raised(true)).toBe(false);
+    g.water.fill(1);
+    expect(raised()).toBe(false);
+    g.water.fill(0);
+    g.biome.fill(BIOMES.indexOf("arctic"));
+    expect(raised()).toBe(false);
+  });
+
+  test("a flat map fits the bevelled tops and skirt budget", () => {
     const g = grid(4, 4);
     const side = 4 + 2 * BORDER;
     const skirtFaces = 4 * side;

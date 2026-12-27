@@ -1,7 +1,7 @@
 // Granted move, attack-move and stop orders; map movement uses the terrain path follower.
 
 import { atan2, divFloor, isqrt } from "@open-neo-rts/deterministic";
-import { type Grant, hasGrant, type Rejection } from "../../commands";
+import { type Grant, hasGrant, type Rejection, type UnitMove } from "../../commands";
 import { defineComponent, type World } from "../../ecs";
 import type { Feature, Kernel } from "../../kernel";
 import type { MatchMap } from "../../match-map";
@@ -12,16 +12,47 @@ import type { NormalMatchSetup } from "../control";
 import { suspendHarvesting } from "../economy/harvesting";
 import { type Definition, OwnerForce, Template, Transform } from "../entities";
 import { suspendSalvage } from "../salvage";
+import { formationSlots } from "./formation";
 
+export { formationLine } from "./formation";
 export * from "./navigation";
 export * from "./path-scheduler";
 export * from "./path-search";
 export * from "./reachability";
 
 /** Where a unit is moving, in subcells. Present only while it has a move order. */
-export const MoveIntent = defineComponent("MoveIntent", { x: "i32", y: "i32", attackMove: "u8" });
+export const MoveIntent = defineComponent("MoveIntent", {
+  x: "i32",
+  y: "i32",
+  attackMove: "u8",
+  pace: "u32",
+  /** Final heading plus one. Zero leaves the heading free. */
+  arrival: "u32",
+});
 /** Terminal map movement failure: 1 = no clear start/destination, 2 = bounded stuck retries exhausted. */
 export const MovementFailure = defineComponent("MovementFailure", { reason: "u8" });
+
+/** Zero means individual speed. A paused attack-move keeps its cap until it resumes. */
+export function setFormationMovement(kernel: Kernel, id: number, pace: number, arrival: number) {
+  const { world } = kernel;
+  if (arrival && !world.has(id, MoveIntent) && !world.has(id, MovementFailure)) {
+    kernel.movement?.order(
+      id,
+      { x: world.get(id, Transform, "x"), y: world.get(id, Transform, "y") },
+      true,
+    );
+    if (world.has(id, MoveIntent) && world.has(id, AttackMoveOrder))
+      world.set(id, MoveIntent, "attackMove", 1);
+  }
+  if (world.has(id, MoveIntent)) {
+    world.set(id, MoveIntent, "pace", pace);
+    world.set(id, MoveIntent, "arrival", arrival);
+  }
+  if (world.has(id, AttackMoveOrder)) {
+    world.set(id, AttackMoveOrder, "pace", pace);
+    world.set(id, AttackMoveOrder, "arrival", arrival);
+  }
+}
 
 /**
  * `unit.move` and `unit.stop` for a match created with `definitions` and `grants`, and the movement system:
@@ -44,13 +75,15 @@ export function movementFeature(match: {
     kernel: Kernel,
     seat: number,
     entities: readonly number[],
-    target?: { x: number; y: number },
+    target?: UnitMove,
     attackMove = 0,
     hold = false,
   ): Rejection | undefined {
     const { world, tick } = kernel;
+    if (target?.endX !== undefined && !match.normal) return "bad_payload";
     // Units may have died since the order was issued; IDs are never reused, so skip them.
-    const ids = entities.filter(
+    const actors = match.normal ? [...new Set(entities)].sort((a, b) => a - b) : entities;
+    const ids = actors.filter(
       (id) =>
         world.isAlive(id) &&
         world.has(id, Template) &&
@@ -62,6 +95,15 @@ export function movementFeature(match: {
       return "no_grant";
     if (target && ids.length && ids.every((id) => kernel.unitModes?.active(id))) return "immobile";
     if (target) kernel.movement?.refreshOccupancy();
+    const formation =
+      target && match.normal && ids.length > 1
+        ? formationSlots(
+            kernel,
+            definitions,
+            ids.filter((id) => speedOf(world, id) > 0 && !kernel.unitModes?.active(id)),
+            target,
+          )
+        : undefined;
     for (const id of ids) {
       if (target && kernel.unitModes?.active(id)) continue;
       kernel.transport?.cancel(id);
@@ -74,10 +116,12 @@ export function movementFeature(match: {
       if (world.has(id, MoveIntent)) world.remove(id, MoveIntent);
       kernel.movement?.cancel(id);
       if (target && speedOf(world, id) > 0) {
-        if (kernel.movement) kernel.movement.order(id, target);
-        else world.add(id, MoveIntent, target);
+        const destination = formation?.slots.get(id) ?? { x: target.x, y: target.y };
+        if (kernel.movement) kernel.movement.order(id, destination);
+        else world.add(id, MoveIntent, destination);
         if (world.has(id, MoveIntent)) world.set(id, MoveIntent, "attackMove", attackMove);
-        if (match.normal && attackMove) world.add(id, AttackMoveOrder, target);
+        if (match.normal && attackMove) world.add(id, AttackMoveOrder, destination);
+        if (formation) setFormationMovement(kernel, id, formation.pace, formation.arrival);
       }
       if (match.normal && hold && definitions[world.get(id, Template, "definition")]?.domain)
         world.add(id, HoldPosition);
@@ -99,10 +143,14 @@ export function movementFeature(match: {
       ],
     },
     handlers: {
-      "unit.move": (kernel, { seat, payload: { entities, x, y, append } }) =>
-        append === 1 && !match.normal ? "bad_payload" : order(kernel, seat, entities, { x, y }),
-      "unit.attackMove": (kernel, { seat, payload: { entities, x, y, append } }) =>
-        append === 1 && !match.normal ? "bad_payload" : order(kernel, seat, entities, { x, y }, 1),
+      "unit.move": (kernel, { seat, payload }) =>
+        payload.append === 1 && !match.normal
+          ? "bad_payload"
+          : order(kernel, seat, payload.entities, payload),
+      "unit.attackMove": (kernel, { seat, payload }) =>
+        payload.append === 1 && !match.normal
+          ? "bad_payload"
+          : order(kernel, seat, payload.entities, payload, 1),
       "unit.stop": (kernel, { seat, payload: { entities, append } }) =>
         append === 1 && !match.normal ? "bad_payload" : order(kernel, seat, entities),
       "unit.hold": (kernel, { seat, payload: { entities } }) =>

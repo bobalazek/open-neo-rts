@@ -70,10 +70,14 @@ test("normal HUD uses real production receipts, selection groups and cancellable
   if (!bounds) throw new Error("Playable area missing");
   const placement = {
     // Build west of headquarters, clear of the departing supply truck.
-    x: bounds.width / 2 - bounds.height * 0.15,
+    x: bounds.width / 2 - bounds.height * 0.225,
     y: bounds.height / 2,
   };
+  await page.mouse.move(bounds.width / 2, bounds.height / 2);
+  await expect(page.locator("p[data-mode]")).toContainText("Space occupied");
   await page.mouse.move(placement.x, placement.y);
+  await expect(page.locator("p[data-mode]")).toContainText("Site looks clear");
+  await expect(page.locator("[data-credits]")).toHaveText("Credits 5000");
   await page.mouse.click(placement.x, placement.y);
   await expect(page.locator("[data-credits]")).toHaveText("Credits 4100");
   await expect(

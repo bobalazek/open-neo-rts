@@ -1,10 +1,12 @@
+import type { UnitRanges } from "@open-neo-rts/render";
 import {
+  formationLine,
   type GameplayDefinition,
   type PresentedEntity,
   QUEUED_ORDER_TYPES,
   type SeatSnapshot,
 } from "@open-neo-rts/sim";
-import { type MatchResource, resourceNodeOrigin, resourceOccupies } from "@open-neo-rts/sim/maps";
+import type { MatchMap } from "@open-neo-rts/sim/maps";
 import { setText, text } from "../../shared";
 import type { OfflineState } from "../../worker";
 import {
@@ -20,11 +22,14 @@ import {
 import { createControlGroups } from "./groups";
 import {
   affordable,
-  footprintCells,
   type HudDefinition,
   idleBuilder,
+  type PlacementAdvice,
+  placementAdvice,
+  placementOrigin,
   recipeLock,
   selectedEntities,
+  weaponRanges,
 } from "./hud-model";
 import { actionText, decorateAction, type HudIcon, hudIcon } from "./icons";
 
@@ -48,7 +53,7 @@ type Mode = (
 type Options = {
   catalog: readonly HudDefinition[];
   roster: ReadonlySet<string>;
-  resources: readonly MatchResource[];
+  map: MatchMap;
   force: number;
   forceIdentity?: (force: number) => { label: string; color: string };
   populationCap: number;
@@ -57,7 +62,9 @@ type Options = {
   pick: (x: number, y: number) => string | null;
   pickCell: (x: number, y: number) => Point | null;
   command: (type: string, payload: unknown) => Promise<unknown>;
-  preview: (cells: readonly Point[] | null) => void;
+  preview: (advice: PlacementAdvice | null) => void;
+  formation?: (line?: ReturnType<typeof formationLine>) => void;
+  ranges: (unit?: UnitRanges) => void;
   paused: () => boolean;
   fail: (error: unknown) => void;
   present?: () => void;
@@ -90,7 +97,15 @@ export function createMatchHud(
     busy = false;
   let pointer: Point | undefined;
   let previewKey = "";
-  let right: { id: number; x: number; y: number; dragged: boolean } | undefined;
+  type RightDrag = {
+    id: number;
+    x: number;
+    y: number;
+    dragged: boolean;
+    start?: Point;
+    movers?: string[];
+  };
+  let right: RightDrag | undefined;
   let menuKey = "",
     queueKey = "",
     selectionKey = "",
@@ -236,7 +251,8 @@ export function createMatchHud(
     resultLabel.textContent = text(key, values);
   }
   function cancel() {
-    const active = mode !== undefined;
+    const active = mode !== undefined || !!right?.start;
+    clearRight();
     mode = undefined;
     delete canvas.dataset.commandMode;
     modeLabel.textContent = "";
@@ -247,14 +263,17 @@ export function createMatchHud(
   }
   function arm(next: Mode) {
     if (busy || options.paused()) return;
+    if (mode?.type === "economy.build" && next.type !== "economy.build") options.preview(null);
     mode = { ...next, append: next.append ?? shiftHeld };
     canvas.dataset.commandMode = next.type;
     resultLabel.textContent = "";
+    previewKey = "";
     modeLabel.textContent = text(
       next.type === "economy.build" ? "ui.hud.placing" : "ui.hud.targeting",
       {
         name: next.type === "economy.build" ? name(next.definition) : commandLabel(next.type),
         rotation: next.type === "economy.build" ? next.rotation * 90 : 0,
+        advice: "",
       },
     );
     canvas.focus({ preventScroll: true });
@@ -541,34 +560,35 @@ export function createMatchHud(
     },
     { signal },
   );
-  function placementCell(definition: GameplayDefinition, cell: Point) {
-    const node = definition.nodeKinds?.length
-      ? options.resources.find(
-          (resource) =>
-            resource.kind !== "ore" &&
-            definition.nodeKinds?.includes(resource.kind) &&
-            resourceOccupies(resource, cell.x, cell.y),
-        )
-      : undefined;
-    return node ? resourceNodeOrigin(node) : cell;
-  }
   function preview() {
-    if (mode?.type !== "economy.build" || !pointer) {
-      if (previewKey) {
-        previewKey = "";
-        options.preview(null);
-      }
-      return;
-    }
-    const cell = options.pickCell(pointer.x, pointer.y),
+    if (mode?.type !== "economy.build" || !snapshot) return;
+    const cell = pointer && options.pickCell(pointer.x, pointer.y),
       definition = definitions.get(mode.definition)?.gameplay;
-    const origin = cell && definition ? placementCell(definition, cell) : null;
-    const cells =
-      origin && definition ? footprintCells(definition, origin.x, origin.y, mode.rotation) : null;
-    const key = JSON.stringify(cells);
+    const advice =
+      cell && definition
+        ? placementAdvice(
+            definition,
+            placementOrigin(definition, cell, options.map, snapshot),
+            mode.rotation,
+            options.map,
+            snapshot,
+            options.force,
+            definitions,
+          )
+        : null;
+    const key = JSON.stringify(advice);
     if (key !== previewKey) {
       previewKey = key;
-      options.preview(cells);
+      options.preview(advice);
+      setText(
+        modeLabel,
+        text("ui.hud.placing", {
+          name: name(mode.definition),
+          rotation: mode.rotation * 90,
+          advice: advice ? " · " + text(`ui.hud.site-${advice.reason}`) : "",
+        }),
+      );
+      options.present?.();
     }
   }
   function target(x: number, y: number) {
@@ -593,7 +613,7 @@ export function createMatchHud(
       });
     } else if (active.type === "economy.build") {
       const definition = definitions.get(active.definition)?.gameplay;
-      const origin = definition ? placementCell(definition, cell) : cell;
+      const origin = definition ? placementOrigin(definition, cell, options.map, snapshot) : cell;
       finish();
       void issue(
         active.type,
@@ -671,13 +691,45 @@ export function createMatchHud(
     { signal },
   );
   canvas.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+  function clearRight() {
+    if (right?.start) options.formation?.();
+    right = undefined;
+  }
+  function ground(x: number, y: number) {
+    const cell = options.pickCell(x, y);
+    return cell && { x: cell.x * 1024 + 512, y: cell.y * 1024 + 512 };
+  }
+  function lineEnd(start: Point, x: number, y: number) {
+    const end = ground(x, y);
+    if (end && (end.x !== start.x || end.y !== start.y)) return end;
+  }
   canvas.addEventListener(
     "pointerdown",
     (event) => {
-      if (event.button === 2 && !options.blocksPointer?.(event.clientX, event.clientY))
-        right = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+      if (event.button !== 2 || options.blocksPointer?.(event.clientX, event.clientY)) return;
+      right = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+      if (
+        !options.formation ||
+        busy ||
+        options.paused() ||
+        (mode && mode.type !== "unit.move" && mode.type !== "unit.attackMove")
+      )
+        return;
+      const movers =
+        mode?.handles ??
+        units()
+          .filter((unit) => (definitions.get(unit.definition)?.gameplay.speed ?? 0) > 0)
+          .map((unit) => unit.handle);
+      if (movers.length < 2) return;
+      const start = ground(event.clientX, event.clientY);
+      if (!start) return;
+      right.start = start;
+      right.movers = movers;
+      event.preventDefault();
+      canvas.focus({ preventScroll: true });
+      canvas.setPointerCapture(event.pointerId);
     },
-    { signal },
+    { signal, capture: true },
   );
   canvas.addEventListener(
     "pointermove",
@@ -690,6 +742,10 @@ export function createMatchHud(
         Math.hypot(event.clientX - right.x, event.clientY - right.y) > 5
       )
         right.dragged = true;
+      if (right?.dragged && right.start && right.movers) {
+        const end = pointer && lineEnd(right.start, pointer.x, pointer.y);
+        options.formation?.(end ? formationLine(right.movers.length, right.start, end) : undefined);
+      }
       preview();
     },
     { signal },
@@ -698,15 +754,13 @@ export function createMatchHud(
     "pointerup",
     (event) => {
       const down = right;
-      right = undefined;
+      clearRight();
       if (
         event.defaultPrevented ||
         !down ||
         options.blocksPointer?.(event.clientX, event.clientY) ||
         down.id !== event.pointerId ||
-        event.button !== 2 ||
-        down.dragged ||
-        Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5
+        event.button !== 2
       )
         return;
       const bounds = canvas.getBoundingClientRect();
@@ -717,6 +771,20 @@ export function createMatchHud(
         event.clientY > bounds.bottom
       )
         return;
+      if (down.dragged || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) {
+        if (!down.start || !down.movers || busy || options.paused()) return;
+        const end = lineEnd(down.start, event.clientX, event.clientY);
+        if (!end) return;
+        const type = mode?.type === "unit.attackMove" ? "unit.attackMove" : "unit.move";
+        const append = mode?.append || shiftHeld;
+        if (!append) cancel();
+        void issue(
+          type,
+          { entities: down.movers, ...down.start, endX: end.x, endY: end.y },
+          append,
+        );
+        return;
+      }
       if (cancel() || busy || options.paused()) return;
       const selected = units();
       if (!selected.length) {
@@ -798,22 +866,15 @@ export function createMatchHud(
     "pointerleave",
     () => {
       pointer = undefined;
-      previewKey = "";
-      options.preview(null);
+      preview();
     },
     { signal },
   );
-  canvas.addEventListener(
-    "pointercancel",
-    () => {
-      right = undefined;
-    },
-    { signal },
-  );
+  canvas.addEventListener("pointercancel", clearRight, { signal });
+  canvas.addEventListener("lostpointercapture", clearRight, { signal });
   window.addEventListener(
     "blur",
     () => {
-      right = undefined;
       cancel();
     },
     { signal },
@@ -885,6 +946,18 @@ export function createMatchHud(
       owned = own();
     const selectedUnits = units(),
       selectedBuilders = builders();
+    const unit = selected.length === 1 ? selectedUnits[0] : undefined;
+    const spec = unit && definitions.get(unit.definition)?.gameplay;
+    options.ranges(
+      unit && spec && mode?.type !== "economy.build"
+        ? {
+            x: unit.x,
+            y: unit.y,
+            sight: spec.visionSubcells ?? 0,
+            weapons: weaponRanges(spec, unit),
+          }
+        : undefined,
+    );
     const queuedOwner = own()[0];
     orderPanel.hidden = !queuedOwner?.queuedOrders?.length && !queuedOwner?.orderFailure;
     const orderKey = JSON.stringify([
@@ -1542,7 +1615,6 @@ export function createMatchHud(
             )
             .join(""),
       );
-    const deployed = entity.deploy?.active ? definition?.deployMode : undefined;
     if (entity.deploy)
       lines.push(
         text(entity.deploy.active ? "ui.hud.deployed" : "ui.hud.packed", {
@@ -1555,11 +1627,8 @@ export function createMatchHud(
     if (definition?.weapons.length)
       lines.push(
         text("ui.hud.weapon-stats", {
-          range: definition.weapons
-            .map(
-              (weapon) =>
-                `${weapon.rangeSubcells[0] / 1024}–${(deployed ? Math.floor((weapon.rangeSubcells[1] * deployed.rangePerMille) / 1000) + deployed.rangeBonusSubcells : weapon.rangeSubcells[1]) / 1024}`,
-            )
+          range: weaponRanges(definition, entity)
+            .map(([min, max]) => `${min / 1024}–${max / 1024}`)
             .join(", "),
           reload: definition.weapons.map((weapon) => weapon.reloadTicks / 20).join(", "),
         }),

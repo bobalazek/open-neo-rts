@@ -34,7 +34,7 @@ export function army(
     !!definitions.get(base.definition)?.footprint &&
     !base.constructionSite &&
     !memory.enemy &&
-    waveSize < 6 &&
+    waveSize < 4 &&
     entity.handle !== scoutHandle;
   if (retreat || reserve) {
     const footprint = definitions.get(base.definition)?.footprint ?? [1, 1];
@@ -83,7 +83,8 @@ export function army(
   }
   if (
     matching &&
-    (previous.until > observation.tick || (entity.order?.x === x && entity.order.y === y))
+    (previous.until > observation.tick ||
+      entity.order?.type === (retreat || reserve ? "move" : "attackMove"))
   )
     return;
   if (distance(entity, { x, y }) < 1024 ** 2) return;

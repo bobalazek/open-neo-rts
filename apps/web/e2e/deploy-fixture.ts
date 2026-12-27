@@ -2,7 +2,8 @@
 import { content } from "virtual:normal-catalog";
 import { createMatchHud } from "../../../packages/client/src/features/match/hud";
 import { createOfflineMatch, type OfflineState } from "../../../packages/client/src/worker";
-import type { MatchSetup } from "../../../packages/sim/src";
+import type { UnitRanges } from "../../../packages/render/src";
+import type { formationLine, MatchSetup } from "../../../packages/sim/src";
 
 /** Real catalog/terrain and worker; journeys choose their test-only kit, spawns and fog rule. */
 export async function start(setup: MatchSetup) {
@@ -10,6 +11,8 @@ export async function start(setup: MatchSetup) {
   const canvas = document.querySelector<HTMLCanvasElement>("canvas");
   if (!canvas) throw new Error("Missing canvas");
   const abort = new AbortController();
+  let ranges: UnitRanges | undefined;
+  let formation: ReturnType<typeof formationLine> | undefined;
   let state: OfflineState | undefined,
     selection: string[] = [],
     targetHandle: string | null = null,
@@ -41,7 +44,7 @@ export async function start(setup: MatchSetup) {
         description: "",
       })),
       roster: new Set(content.catalog.definitions.map((definition) => definition.id)),
-      resources: setup.map.resources ?? [],
+      map: setup.map,
       force: 0,
       populationCap: 200,
       selection: () => selection,
@@ -53,6 +56,12 @@ export async function start(setup: MatchSetup) {
       pickCell: () => targetCell ?? (targetHandle ? { x: 0, y: 0 } : null),
       command,
       preview: () => {},
+      formation: (value) => {
+        formation = value;
+      },
+      ranges: (value) => {
+        ranges = value;
+      },
       paused: () => false,
       fail: (error) => errors.push(String(error)),
     },
@@ -61,6 +70,8 @@ export async function start(setup: MatchSetup) {
   await match.init({ setup, seat: 1, mode: "controlled" });
   return {
     state: () => state,
+    ranges: () => ranges,
+    formation: () => formation,
     errors: () => errors,
     command,
     target(id: string, force = 0) {

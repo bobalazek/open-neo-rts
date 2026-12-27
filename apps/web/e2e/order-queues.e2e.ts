@@ -140,11 +140,10 @@ test("original units queue/edit/cancel moves and builders pay once for sequentia
         .map((row) => ({ x: row.x, y: row.y, pending: row.queuedOrders?.length ?? 0 }));
     });
     expect(moved).toHaveLength(3);
-    expect(
-      moved.every(
-        (row) => row.x === 24 * 1024 + 512 && row.y === 20 * 1024 + 512 && row.pending === 0,
-      ),
-    ).toBe(true);
+    expect(moved.map((row) => row.y).sort((a, b) => a - b)).toEqual(
+      [19, 20, 21].map((cell) => cell * 1024 + 512),
+    );
+    expect(moved.every((row) => row.x === 24 * 1024 + 512 && row.pending === 0)).toBe(true);
     await page.evaluate(async () => {
       const f = Reflect.get(window, "queueFixture") as Fixture;
       f.select(["core.unit:eastern-collective/field-technician"]);

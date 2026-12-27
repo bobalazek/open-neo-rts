@@ -29,6 +29,8 @@ export const AttackMoveOrder = defineComponent("AttackMoveOrder", {
   x: "i32",
   y: "i32",
   paused: "u8",
+  pace: "u32",
+  arrival: "u32",
 });
 export const HoldPosition = defineComponent("HoldPosition", {});
 export const WeaponState = defineComponent("WeaponState", {
@@ -73,7 +75,7 @@ const shooterAlive = (kernel: Kernel, id: number) =>
   (kernel.world.has(id, Transform) || (!!kernel.transport && kernel.world.has(id, Cargo)));
 const angleDelta = (from: number, to: number) => ((to - from + 0x8000) & 0xffff) - 0x8000;
 
-export function clearAttackOrder(kernel: Kernel, actor: number): void {
+export function clearAttackOrder(kernel: Kernel, actor: number, focusTarget = 0): void {
   const world = kernel.world;
   const shooters = new Set([actor, ...(kernel.transport?.passengers(actor) ?? [])]);
   if (world.has(actor, AttackOrder)) {
@@ -85,8 +87,9 @@ export function clearAttackOrder(kernel: Kernel, actor: number): void {
   if (world.has(actor, HoldPosition)) world.remove(actor, HoldPosition);
   for (const state of world.query(WeaponState))
     if (shooters.has(world.get(state, WeaponState, "shooter"))) {
-      world.set(state, WeaponState, "remaining", 0);
-      world.set(state, WeaponState, "target", 0);
+      // Recheck remaining rounds against the new focus on their original schedule.
+      if (!focusTarget) world.set(state, WeaponState, "remaining", 0);
+      world.set(state, WeaponState, "target", focusTarget);
     }
 }
 
@@ -232,7 +235,7 @@ export function combatFeature(setup: Pick<MatchSetup, "definitions" | "grants">)
           suspendHarvesting(kernel, actor);
           suspendRepair(kernel, actor);
           suspendSalvage(kernel, actor);
-          clearAttackOrder(kernel, actor);
+          clearAttackOrder(kernel, actor, entity);
           if (world.has(actor, BuilderConstruction)) clearConstructionOrder(kernel, actor);
           kernel.movement?.cancel(actor);
           if (world.has(actor, MoveIntent)) world.remove(actor, MoveIntent);
@@ -352,16 +355,22 @@ export function combatFeature(setup: Pick<MatchSetup, "definitions" | "grants">)
             if (world.has(actor, MoveIntent)) continue;
             if (
               !world.get(actor, AttackMoveOrder, "paused") ||
-              (world.get(actor, Transform, "x") === point.x &&
+              (!world.get(actor, AttackMoveOrder, "arrival") &&
+                world.get(actor, Transform, "x") === point.x &&
                 world.get(actor, Transform, "y") === point.y)
             ) {
               world.remove(actor, AttackMoveOrder);
               continue;
             }
             world.set(actor, AttackMoveOrder, "paused", 0);
-            if (kernel.movement) kernel.movement.order(actor, point);
+            if (kernel.movement)
+              kernel.movement.order(actor, point, !!world.get(actor, AttackMoveOrder, "arrival"));
             else world.add(actor, MoveIntent, { ...point, attackMove: 1 });
-            if (world.has(actor, MoveIntent)) world.set(actor, MoveIntent, "attackMove", 1);
+            if (world.has(actor, MoveIntent)) {
+              world.set(actor, MoveIntent, "attackMove", 1);
+              world.set(actor, MoveIntent, "pace", world.get(actor, AttackMoveOrder, "pace"));
+              world.set(actor, MoveIntent, "arrival", world.get(actor, AttackMoveOrder, "arrival"));
+            }
           }
         },
       ],
