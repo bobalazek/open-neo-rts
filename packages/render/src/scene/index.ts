@@ -52,9 +52,6 @@ export function createScene(engine: AbstractEngine): Scene {
   const scene = new Scene(engine);
   // Right-handed like glTF, so grid cell (x, y) maps to world (x, z) with north up on screen.
   scene.useRightHandedSystem = true;
-  // Match input uses defaultPrevented to distinguish HUD gestures from camera and world orders.
-  scene.preventDefaultOnPointerDown = false;
-  scene.preventDefaultOnPointerUp = false;
   scene.skipPointerMovePicking = true;
   scene.clearColor = new Color4(0.07, 0.08, 0.1, 1);
   const sky = new HemisphericLight("sky", new Vector3(0, 1, 0), scene);

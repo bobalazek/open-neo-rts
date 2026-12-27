@@ -59,6 +59,9 @@ export interface RendererOptions {
 export async function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions) {
   const engine = await createEngine(canvas);
   const scene = createScene(engine);
+  // Only battlefield orders share pointer events with the camera. Panels need Babylon's focus handling.
+  scene.preventDefaultOnPointerDown = false;
+  scene.preventDefaultOnPointerUp = false;
   const grid = options.terrain;
   const terrain = createTerrain(scene, grid);
   const camera = createRtsCamera(scene, canvas, {

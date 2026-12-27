@@ -19,7 +19,7 @@ slot assignment. Each mover turns at its own rate on arrival, including when
 already at its slot. Shift queues the assigned position, pace and heading.
 Editing one waypoint drops its formation constraints. Attack-move preserves
 them through combat. The simulation stores the heading plus one so that zero
-can mean no final turn. Saves, replays and multiplayer peers must match SIM62.
+can mean no final turn. Saves, replays and multiplayer peers must match SIM63.
 
 **Avoidance.** Based on [Reynolds' local steering behaviours](https://www.red3d.com/cwr/steer/gdc99/),
 ground formation movers look ahead for the nearest unit of the same Force.
@@ -29,6 +29,13 @@ An offset step must clear both the terrain ahead and the return segment to
 the current waypoint. Where there is no room, the mover yields at half speed.
 This keeps a narrow passage moving. Separation is soft. A stationary unit
 keeps its orders and position. Air units and solo movers keep their own paths.
+
+**SIM63 correction.** When a rounded step on a formation route hits a static
+corner, the unit requests a new route immediately with the existing retry
+limit. In the mixed-roster audio test, a Drone Hunter beside headquarters
+previously repeated the blocked step for 40 ticks. The audio correctly stopped
+while the unit stood still. The correction restores movement without changing
+the audio rules.
 
 **Checks.** Order tests cover malformed endpoints, reversal in place, a
 queued turn across save and restore, passing a parked unit and resuming

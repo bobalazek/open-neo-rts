@@ -1,6 +1,6 @@
 # Decisions
 
-- [2026-12-27 — Directed formations and local avoidance](./2026-12-27-formation-facing.md) — SIM62 right-drag controls, arrival facing and ground steering.
+- [2026-12-27 — Directed formations and local avoidance](./2026-12-27-formation-facing.md) — SIM62–63 right-drag controls, arrival facing, ground steering and rerouting.
 - [2026-12-27 — Squad movement and first contact](./2026-12-27-squad-movement.md) — SIM61 formation destinations, shared speed, focus fire, bot waves and combat notices.
 
 - [2026-11-05 — Model part rotation gizmos](./2026-11-05-model-part-gizmos.md) — Native rotation rings share precise local inspection poses with the existing keyboard sliders.

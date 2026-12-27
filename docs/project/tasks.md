@@ -66,8 +66,9 @@ The earlier SIM59 full-match qualification remains historical evidence.
 [SIM61 squad movement](./decisions/2026-12-27-squad-movement.md) adds spaced
 Move and Attack-move destinations, a shared speed cap, and mid-burst focus
 changes. The bot sends waves at four combat-ready units.
-[SIM62](./decisions/2026-12-27-formation-facing.md) adds right-drag width and
-facing, queued turns and local steering. Human match duration and roster use
+[SIM62–63](./decisions/2026-12-27-formation-facing.md) adds right-drag width and
+facing, queued turns, local steering and prompt rerouting at blocked corners.
+Human match duration and roster use
 still need verification.
 
 The [gameplay HUD](../design/screens/match-hud.md#information-overlays) now

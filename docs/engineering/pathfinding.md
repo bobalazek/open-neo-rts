@@ -144,7 +144,7 @@ movement defaults, not construction, collision-avoidance or final movement-feel 
 
 ## Group movement
 
-[SIM62](../project/decisions/2026-12-27-formation-facing.md) adds directed
+[SIM62–63](../project/decisions/2026-12-27-formation-facing.md) adds directed
 lines and local avoidance to [SIM61 group movement](../project/decisions/2026-12-27-squad-movement.md).
 Each ground formation checks nearby mobile units of its own Force and
 tries a clear offset step before yielding. This is soft separation.

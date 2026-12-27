@@ -467,7 +467,9 @@ export class TerrainMovement {
         definition.domain !== "air" &&
         !clearSegment(this.profile(route.definition).grid, position, next)
       ) {
-        this.stalled(id, route);
+        // A rounded formation step can lose clearance at a corner. Retrying it in place cannot help.
+        if (pace) this.repath(id, route, true);
+        else this.stalled(id, route);
         continue;
       }
       world.set(id, Transform, "x", next.x);
